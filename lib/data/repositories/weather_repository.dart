@@ -469,10 +469,13 @@ class WeatherRepository {
 
     var upcomingThunder = false;
     var maxCape = 0;
+    final end2h = math.min(hourlyTimes.length, startIdx + 2);
     final end4h = math.min(hourlyTimes.length, startIdx + 4);
     for (var i = startIdx; i < end4h; i++) {
       final hc = numAt(hourly['weather_code'], i, 0).round();
-      if (hc >= 95 && hc <= 99) upcomingThunder = true;
+      // Considera trovoada iminente apenas nas proximas 2 horas (evita falso
+      // aviso visual em ceu nublado quando ha previsao apenas bem mais tarde).
+      if (i < end2h && hc >= 95 && hc <= 99) upcomingThunder = true;
       final cape = numAt(hourly['cape'], i, 0).round();
       if (cape > maxCape) maxCape = cape;
     }

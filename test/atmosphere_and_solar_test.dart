@@ -262,6 +262,21 @@ void main() {
       expect(preStorm.hasDistantLightning, isTrue);
       expect(preStorm.hasRain, isFalse);
 
+      // Bug fix: CAPE alto isolado em ceu nublado (comum no verao brasileiro)
+      // NAO deve disparar preStorm nem raios — mantem paridade com o Web (Nublado).
+      final cloudyHighCape = WeatherAtmosphereState.resolve(
+        solarClock: nightClock,
+        weatherCode: 3,
+        lightningUpcomingSoon: false,
+        capeJkg: 1450,
+        conditionText: 'Nublado',
+        windSpeedKmh: 12,
+      );
+      expect(cloudyHighCape.condition, SkyWeatherCondition.cloudy);
+      expect(cloudyHighCape.hasLightning, isFalse);
+      expect(cloudyHighCape.hasDistantLightning, isFalse);
+      expect(cloudyHighCape.hasRain, isFalse);
+
       final hail = WeatherAtmosphereState.resolve(
         solarClock: nightClock,
         weatherCode: 96,

@@ -333,7 +333,9 @@ class WeatherAtmosphereState {
         conditionIcon == 'cloudRain' ||
         _rainRegex.hasMatch(text)) {
       condition = SkyWeatherCondition.rain;
-    } else if (lightningUpcomingSoon || capeJkg >= 900) {
+    } else if (lightningUpcomingSoon) {
+      // Apenas quando ha previsao explicita de trovoada (WMO 95..99) iminente;
+      // CAPE alto isolado no verao brasileiro nao indica tempestade em ceu nublado.
       condition = SkyWeatherCondition.preStorm;
     } else if (code == 45 || code == 48 || _fogRegex.hasMatch(text)) {
       condition = SkyWeatherCondition.fog;

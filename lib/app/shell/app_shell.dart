@@ -11,8 +11,9 @@ import '../../core/network/network.dart';
 import '../../core/responsive/responsive.dart';
 import '../../core/theme/theme.dart';
 import '../../data/data_providers.dart';
+import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
-import '../../data/models/weather_models.dart';
+import '../../data/models/models.dart';
 import '../../data/repositories/device_preferences_repository.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../shared/widgets/widgets.dart';
@@ -50,51 +51,60 @@ final activeAlertBadgeCountProvider = StreamProvider<int>((ref) {
   });
 });
 
-/// Observa o snapshot climatico mais recente do cache local para alimentar o
-/// motor atmosferico completo (`weatherAtmosphere.ts` — doc 09 §5) e manter
-/// a janela solar real (`sunriseTime`/`sunsetTime`) sincronizada no tema.
-final activeAtmosphereProvider = StreamProvider<WeatherAtmosphereState>((ref) {
+final _accountLocationsStreamProvider =
+    StreamProvider.family<List<SavedLocationModel>, String>((ref, accountId) {
+  return ref.watch(locationsRepositoryProvider).watchLocations(accountId);
+});
+
+final _weatherSnapshotsStreamProvider =
+    StreamProvider<List<WeatherSnapshotsTableData>>((ref) {
   final db = ref.watch(appDatabaseProvider);
+  return db.select(db.weatherSnapshotsTable).watch();
+});
+
+/// Observa reativamente TANTO a localizacao ativa quanto a tabela local de
+/// snapshots climaticos (`weatherSnapshotsTable.watch()`), garantindo que o
+/// fundo atmosferico atualize no mesmo instante em que a API retornar dados novos.
+final activeAtmosphereProvider = Provider<AsyncValue<WeatherAtmosphereState>>((ref) {
   final auth = ref.watch(authSessionProvider);
   final solarClock = ref.watch(themeControllerProvider).solarClock;
   final accountId = auth.user?.uid;
   if (accountId == null || accountId.isEmpty) {
-    return Stream.value(WeatherAtmosphereState.fallback(solarClock: solarClock));
+    return AsyncData(WeatherAtmosphereState.fallback(solarClock: solarClock));
   }
-  return ref
-      .watch(locationsRepositoryProvider)
-      .watchLocations(accountId)
-      .asyncMap((locs) async {
-    if (locs.isEmpty) {
-      return WeatherAtmosphereState.fallback(solarClock: solarClock);
-    }
-    final active = locs.firstWhere((l) => l.isActive, orElse: () => locs.first);
-    final rows = await db.select(db.weatherSnapshotsTable).get();
-    final match = rows.where((r) => r.locationId == active.id).firstOrNull;
-    if (match == null) {
-      return WeatherAtmosphereState.fallback(solarClock: solarClock);
-    }
-    try {
-      final decoded = jsonDecode(match.payloadJson);
-      if (decoded is Map<String, dynamic>) {
-        final snap = IntegratedWeatherSnapshot.fromJson(decoded);
-        final parsedWindow = SolarWindow.tryParse(
-          sunrise: snap.sunriseTime,
-          sunset: snap.sunsetTime,
+  final locs =
+      ref.watch(_accountLocationsStreamProvider(accountId)).value ?? const [];
+  if (locs.isEmpty) {
+    return AsyncData(WeatherAtmosphereState.fallback(solarClock: solarClock));
+  }
+  final active = locs.firstWhere((l) => l.isActive, orElse: () => locs.first);
+  final rows = ref.watch(_weatherSnapshotsStreamProvider).value ?? const [];
+  final match = rows.where((r) => r.locationId == active.id).firstOrNull;
+  if (match == null) {
+    return AsyncData(WeatherAtmosphereState.fallback(solarClock: solarClock));
+  }
+  try {
+    final decoded = jsonDecode(match.payloadJson);
+    if (decoded is Map<String, dynamic>) {
+      final snap = IntegratedWeatherSnapshot.fromJson(decoded);
+      final parsedWindow = SolarWindow.tryParse(
+        sunrise: snap.sunriseTime,
+        sunset: snap.sunsetTime,
+      );
+      if (parsedWindow != null) {
+        unawaited(
+          Future.microtask(() {
+            if (!ref.mounted) return;
+            unawaited(
+              ref.read(themeControllerProvider.notifier).updateSolarWindow(
+                    parsedWindow,
+                  ),
+            );
+          }),
         );
-        if (parsedWindow != null) {
-          unawaited(
-            Future.microtask(() {
-              if (!ref.mounted) return;
-              unawaited(
-                ref.read(themeControllerProvider.notifier).updateSolarWindow(
-                      parsedWindow,
-                    ),
-              );
-            }),
-          );
-        }
-        return WeatherAtmosphereState.resolve(
+      }
+      return AsyncData(
+        WeatherAtmosphereState.resolve(
           solarClock: SolarClockState.resolve(
             window: parsedWindow ?? solarClock.window,
           ),
@@ -107,13 +117,13 @@ final activeAtmosphereProvider = StreamProvider<WeatherAtmosphereState>((ref) {
           conditionIcon: snap.conditionIcon,
           conditionText: snap.conditionText,
           windSpeedKmh: snap.windSpeedKmh,
-        );
-      }
-    } catch (_) {
-      // Fallback seguro quando o JSON local ainda nao esta completo.
+        ),
+      );
     }
-    return WeatherAtmosphereState.fallback(solarClock: solarClock);
-  });
+  } catch (_) {
+    // Fallback seguro quando o JSON local ainda nao esta completo.
+  }
+  return AsyncData(WeatherAtmosphereState.fallback(solarClock: solarClock));
 });
 
 /// Alias de compatibilidade mantendo a condicao climatica derivada da atmosfera.

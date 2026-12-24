@@ -1720,9 +1720,15 @@ class _HeroWeatherHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scope = SolarAtmosphereScope.maybeOf(context);
     final glass = scope?.palette;
+    final previewScenario = ref.watch(atmospherePreviewProvider);
     final heroPhase = scope?.phase ?? SolarPhase.day;
-    final heroCondition = scope?.condition ??
-        SolarGlassPalette.conditionFromWmo(snapshot?.weatherCode);
+    final heroCondition = previewScenario != AtmospherePreviewScenario.real
+        ? (scope?.condition ?? SkyWeatherCondition.partlyCloudy)
+        : (snapshot != null
+            ? (snapshot!.lightningRisk.activeNow
+                ? SkyWeatherCondition.thunderstorm
+                : SolarGlassPalette.conditionFromWmo(snapshot!.weatherCode))
+            : (scope?.condition ?? SkyWeatherCondition.partlyCloudy));
     final atmoAccessibility = ref.watch(atmosphereAccessibilityProvider);
     final network = ref.watch(networkQualityProvider);
     final osReducedMotion = MediaQuery.disableAnimationsOf(context);
