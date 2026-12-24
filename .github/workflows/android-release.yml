@@ -9,7 +9,7 @@ on:
       release_tag:
         description: 'Tag do release (ex.: v2.20.0)'
         required: true
-        default: 'v2.19.0'
+        default: 'v2.20.0'
       release_notes:
         description: 'Resumo das novidades desta versão'
         required: false

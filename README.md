@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk">
-    <img src="https://img.shields.io/badge/Baixar%20APK%20Android-Última%20Versão-15803D?style=for-the-badge&logo=android&logoColor=white" alt="Baixar APK Android (Última Versão)" />
+    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android (Última Release)" />
   </a>
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases">
     <img src="https://img.shields.io/badge/Releases-Histórico%20de%20Versões-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Ver todas as versões no GitHub Releases" />
@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.20.0-15803D?style=flat-square" alt="Versão v2.20.0" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -22,11 +23,13 @@
 
 ---
 
-## Download Direto (Android)
+## Download Direto (Android) — `v2.20.0`
 
-> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
+> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk` · última release publicada)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
 
-O botão acima aponta sempre para o último **GitHub Release** publicado (`releases/latest`). Sempre que uma nova tag `v*` é publicada ou um release é disparado no GitHub Actions, o APK assinado e ofuscado é atualizado automaticamente — sem precisar anexar binários manualmente nem versionar arquivos pesados no Git.
+- **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
+- **Versão atual na branch `main`:** **`v2.20.0`** (97 testes validados · `flutter analyze` com 0 alertas).
+- Sempre que uma nova tag `v*` é publicada no GitHub Releases, o botão verde acima atualiza automaticamente o número da versão e o link direto do APK — sem versionar binários pesados no Git.
 
 ### Como instalar no celular Android
 1. Baixe o arquivo `ManejoCerto-Android.apk` pelo botão acima.
@@ -39,7 +42,8 @@ O botão acima aponta sempre para o último **GitHub Release** publicado (`relea
 
 ### Painel Operacional (`Hoje`)
 - **Condição atual triangulada** (Open-Meteo, estações INMET, ANA HidroWeb e Embrapa Agritempo) com exibição clara da fonte e do horário real da última sincronização.
-- **Irrigação Geral + Pulverização 7 dias** com cálculo psicrométrico real de **Delta-T de Stull (2011)** e base de conhecimento para **46 culturas oficiais** (com especialização por cultura ao tocar no chip).
+- **Irrigação 7 dias + Pulverização 7 dias** com seletor clicável de dias da semana, cálculo psicrométrico real de **Delta-T de Stull (2011)** e base de conhecimento para **46 culturas oficiais** (com especialização por cultura ao tocar no chip).
+- **Previsão de 7 dias e 24 horas refinada:** classificação fina multi-variável (WMO, cobertura de nuvens, insolação, precipitação e alertas oficiais) com ícones climáticos dedicados em cada dia.
 - **Bússola de vento ao vivo (Android):** integrada nativamente ao sensor de orientação do aparelho (`TYPE_ROTATION_VECTOR` com fallback acelerômetro + magnetômetro, zero permissões extras) com alternância **Ao vivo / Fixo N↑**.
 - **Validação de campo ("Choveu?"):** confirmação local de chuva com fila offline (*outbox*) sincronizada automaticamente ao reconectar.
 - **Fase da Lua sinódica real**, previsão 24 h, previsão 7 dias, pressão, umidade, radiação UV e sensação térmica.
@@ -52,15 +56,15 @@ O botão acima aponta sempre para o último **GitHub Release** publicado (`relea
 - **Acessibilidade WCAG 2.3.1:** modos **Completas / Suaves / Estáticas** em Preferências, opção dedicada para **desativar flashes de relâmpago** (`<= 2 flashes/s` no modo Completo) e respeito soberano à redução de movimento do sistema operacional.
 
 ### Alertas, Radar, Locais e Mercado
-- **Alertas Oficiais (INMET / Defesa Civil):** central por severidade, push em background (FCM/APNs) e deep links sanitizados.
+- **Alertas Oficiais e Central de Notificações (INMET / Defesa Civil):** alertas por severidade, canais dedicados de alertas, mudanças no tempo/chuva e janelas de manejo, botão de teste imediato, push em background (FCM/APNs) e permissões explicadas em linguagem simples antes de qualquer solicitação ao aparelho.
 - **Radar Meteorológico:** camadas interativas de chuva, satélite IR, temperatura e vento sobre mapa nativo.
 - **Propriedades e Culturas:** cadastro por CEP/IBGE/GPS, mini-mapa estático no card, edição completa de locais e múltiplas culturas em chips.
 - **Mercado Agrícola:** câmbio (Dólar/Euro), cotações nacionais (CEPEA), exterior, CEASA-ES, busca global e filtro por culturas da propriedade.
 
 ### Widgets Nativos de Tela Inicial (Android)
-7 presets redimensionáveis sem corte de texto (`OPTION_APPWIDGET_SIZES` no Android 12+), cenas climáticas dinâmicas e atualização em background (`WorkManager`):
+7 presets redimensionáveis sem corte de texto (`OPTION_APPWIDGET_SIZES` no Android 12+), **11 cenas climáticas `OS-2026-02`** (incluindo amanhecer, entardecer, neblina e noite), prévias reais no seletor de widgets (Xiaomi MIUI/HyperOS e Android 12+) e atualização em background (`WorkManager`):
 - **Compacto (`2×2`)**, **Padrão (`4×2`)**, **Amplo (`5×2`)** e **Painel (`4×3`)** (com chuvas da semana + mini-cards de Irrigação e Pulverização);
-- **Carrossel Interativo (`4×2`)** com botões `‹` / `›` alternando entre *Clima e Semana*, *Próximas horas*, *Manejo* e *Mercado agrícola*;
+- **Carrossel Interativo (`4×2`)** com botões amplos `‹` / `›` e **4 abas diretas tocáveis** (*Clima*, *Horas*, *Manejo* e *Mercado*);
 - **Próximas horas (`4×2`)** e **Mercado (`4×2`)** dedicados.
 
 ### Experiência Offline-First e Responsiva
@@ -83,7 +87,7 @@ ManejoCertoApp/
 │   ├── features/          # today, radar, alerts, locations, market, auth, account, sources
 │   └── shared/            # Design System, camadas atmosféricas, gráficos e componentes base
 ├── shaders/               # Shader GLSL ES nativo (sky.frag)
-├── test/                  # Suíte automatizada (93+ testes unitários, widget e matriz visual)
+├── test/                  # Suíte automatizada (97+ testes unitários, widget e matriz visual)
 ├── tools/                 # Scripts auxiliares de keystore e empacotamento local
 └── .github/workflows/     # Pipeline automático de build e publicação de APK no GitHub Releases
 ```
