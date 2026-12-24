@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:label="Manejo Certo"
         android:name="${applicationName}"
@@ -129,6 +130,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/manejo_certo_market_widget_info" />
         </receiver>
+
+        <!-- FileProvider dedicado e isolado para instalar atualizacoes do APK baixado no app -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.apkupdate.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/apk_update_file_paths" />
+        </provider>
 
         <!-- Receiver interativo do home_widget 0.11+ (encaminha ao HomeWidgetBackgroundWorker) -->
         <receiver

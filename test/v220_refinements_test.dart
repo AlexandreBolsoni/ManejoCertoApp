@@ -8,6 +8,7 @@ import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
 import 'package:manejo_certo/core/notifications/push_notification_service.dart';
 import 'package:manejo_certo/core/theme/theme.dart';
+import 'package:manejo_certo/core/update/app_update_service.dart';
 import 'package:manejo_certo/data/models/account_models.dart';
 import 'package:manejo_certo/data/models/weather_models.dart';
 import 'package:manejo_certo/data/repositories/weather_repository.dart';
@@ -316,6 +317,28 @@ void main() {
         ),
       );
       expect(find.text('Sincronizando Vitória, ES'), findsOneWidget);
+    });
+
+    test('AppUpdateService compara versoes, valida allowlist e extrai SHA-256', () {
+      expect(AppUpdateService.compareVersions('v2.23.0', '2.22.0'), greaterThan(0));
+      expect(AppUpdateService.compareVersions('2.22.0', '2.22.0'), 0);
+      expect(AppUpdateService.compareVersions('v2.21.5', '2.22.0'), lessThan(0));
+      expect(
+        AppUpdateService.isAllowedDownloadUrl(
+          'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.23.0/ManejoCerto-Android.apk',
+        ),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isAllowedDownloadUrl('https://evil.example.com/app.apk'),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.extractSha256Hex(
+          '0840ECC917B957ED50E889A0E15C667AD130AEFE20192B59633760577A06738D  ManejoCerto-Android.apk',
+        ),
+        '0840ecc917b957ed50e889a0e15c667ad130aefe20192b59633760577a06738d',
+      );
     });
   });
 }

@@ -375,6 +375,8 @@ class AccountHubScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.md),
               _AtmosphereSimulatorCard(),
               const SizedBox(height: AppSpacing.md),
+              const AppUpdateHubCard(),
+              const SizedBox(height: AppSpacing.md),
               AppCard(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(

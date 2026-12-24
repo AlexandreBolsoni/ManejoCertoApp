@@ -11,6 +11,7 @@ import '../core/home_widget/home_widget_bridge.dart';
 import '../core/network/network.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/theme/theme.dart';
+import '../core/update/app_update_service.dart';
 import '../data/data_providers.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../shared/widgets/brand_logo.dart';
@@ -38,6 +39,12 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
     WidgetsBinding.instance.addObserver(this);
     _bindHomeWidgetDeepLinks();
     _bindPushNotifications();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref.read(appUpdateControllerProvider.notifier).checkSilentlyIfDue(),
+      );
+    });
   }
 
   void _bindPushNotifications() {

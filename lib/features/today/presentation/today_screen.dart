@@ -207,6 +207,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const AppUpdateAvailableBanner(),
                 _HeroWeatherHeader(
                   activeLocation: activeLoc,
                   snapshot: snapshot,
