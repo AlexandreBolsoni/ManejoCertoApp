@@ -601,6 +601,138 @@ class CropDecisionEngine {
       ),
     ];
 
+    // Avaliacao dia a dia para os 7 dias da semana (com Hoje como padrao).
+    // Nao destaca "melhor dia": mostra sempre Hoje primeiro e permite consultar
+    // as melhores horas de cada outro dia ao tocar no seletor.
+    final todayWeekday = now.weekday % 7; // 0 = Dom
+    final matrix = ensureHourlyMatrix(telemetry, nowLocal: now);
+    final irrigationDays = <EvaluatedIrrigationDay>[
+      EvaluatedIrrigationDay(
+        dayOffset: 0,
+        dayLabel: 'Hoje',
+        bestWindowRange: _formatHourRange(bestStart, bestEnd),
+        startHour: bestStart,
+        endHour: bestEnd,
+        status: status,
+        statusLabel: statusLabel,
+        headline: headline,
+        plainReason: plainReason,
+        waterDemandMmDay: waterDemandMmDay,
+        rainMm: telemetry.todayRainMm,
+        rainProbPct: telemetry.daily.isNotEmpty
+            ? telemetry.daily.first.rainProbPct
+            : (telemetry.todayRainMm >= 4 ? 65 : 20),
+        rainNotice: rainNotice,
+      ),
+    ];
+
+    var rollingSoilPct = soilPct.toDouble();
+    for (var dayOffset = 1; dayOffset < 7; dayOffset++) {
+      final dayRef = dayOffset < telemetry.daily.length
+          ? telemetry.daily[dayOffset]
+          : null;
+      final dayLabel = _weekdaysPt[(todayWeekday + dayOffset) % 7];
+      final dayRainMm = dayRef?.rainSumMm ??
+          (dayOffset == 1 ? telemetry.tomorrowRainMm : 0.0);
+      final dayRainProb = dayRef?.rainProbPct ?? (dayRainMm >= 4 ? 60 : 20);
+      final dayMaxT = (dayRef?.maxTempC ?? telemetry.highTempC).toDouble();
+      final dayMinT = (dayRef?.minTempC ?? telemetry.lowTempC).toDouble();
+      final tempScale = ((dayMaxT - dayMinT + 8) /
+              math.max(6.0, telemetry.highTempC - telemetry.lowTempC + 8))
+          .clamp(0.75, 1.35);
+      final dayDemand =
+          ((waterDemandMmDay * tempScale) * 10).round() / 10;
+
+      // Atualiza balanco hidrico simples de solo entre dias
+      rollingSoilPct = (rollingSoilPct + dayRainMm * 2.2 - dayDemand * 2.4)
+          .clamp(22.0, 92.0);
+
+      final daySlots = matrix
+          .where((s) => s.dayOffset == dayOffset)
+          .toList(growable: false);
+      final morningRainMm = daySlots
+          .where(
+            (s) =>
+                s.hour24 >= crop.irrigationMorningStart.floor() &&
+                s.hour24 <= crop.irrigationMorningEnd.ceil(),
+          )
+          .fold<double>(0.0, (acc, s) => acc + s.rainMm);
+      final eveningRainMm = crop.hasEveningIrrigationWindow
+          ? daySlots
+              .where(
+                (s) =>
+                    s.hour24 >= crop.irrigationEveningStart!.floor() &&
+                    s.hour24 <= crop.irrigationEveningEnd!.ceil(),
+              )
+              .fold<double>(0.0, (acc, s) => acc + s.rainMm)
+          : 99.0;
+
+      final holdDay = dayRainMm >= 12.0 ||
+          (dayRainMm >= 7.0 && dayRainProb >= 70) ||
+          (sensitiveWaterlog && rollingSoilPct >= 68);
+
+      final useEvening = !holdDay &&
+          !crop.irrigationPreferMorningOnly &&
+          crop.hasEveningIrrigationWindow &&
+          morningRainMm >= 2.0 &&
+          eveningRainMm < 1.5;
+
+      final dayStart = useEvening
+          ? crop.irrigationEveningStart!
+          : crop.irrigationMorningStart;
+      final dayEnd = useEvening
+          ? crop.irrigationEveningEnd!
+          : crop.irrigationMorningEnd;
+      final dayRange = _formatHourRange(dayStart, dayEnd);
+
+      final AdvisoryTemporalStatus dayStatus;
+      final String dayStatusLabel;
+      final String dayHeadline;
+      final String dayReason;
+      if (holdDay) {
+        dayStatus = AdvisoryTemporalStatus.unfavorable;
+        dayStatusLabel = 'Segurar rega';
+        dayHeadline = '$dayLabel · Não precisa irrigar';
+        dayReason = dayRainMm >= 7.0
+            ? 'Chuva prevista de ${_fmtNum(dayRainMm)} mm ($dayRainProb%) cobre a demanda de ${crop.name} (~${_fmtNum(dayDemand)} mm).'
+            : 'Solo tende a seguir úmido após a chuva anterior. Avalie antes de ligar a irrigação.';
+      } else if (useEvening) {
+        dayStatus = AdvisoryTemporalStatus.nextWindow;
+        dayStatusLabel = 'Fim da tarde';
+        dayHeadline = '$dayLabel · $dayRange';
+        dayReason =
+            'Previsão de chuva na manhã de $dayLabel — melhor horário deslocado para $dayRange (demanda ~${_fmtNum(dayDemand)} mm).';
+      } else {
+        dayStatus = AdvisoryTemporalStatus.available;
+        dayStatusLabel = 'Horário ideal';
+        dayHeadline = '$dayLabel · $dayRange';
+        dayReason =
+            'Melhor janela de $dayLabel pela manhã ($dayRange) por ${primaryMethod.toLowerCase()}, reduzindo evaporação (demanda ~${_fmtNum(dayDemand)} mm).';
+      }
+
+      final dayRainNotice = dayRainMm >= 4.0
+          ? 'Chuva prevista em $dayLabel (${_fmtNum(dayRainMm)} mm · $dayRainProb%) — avalie o solo antes de ligar.'
+          : null;
+
+      irrigationDays.add(
+        EvaluatedIrrigationDay(
+          dayOffset: dayOffset,
+          dayLabel: dayLabel,
+          bestWindowRange: dayRange,
+          startHour: dayStart,
+          endHour: dayEnd,
+          status: dayStatus,
+          statusLabel: dayStatusLabel,
+          headline: dayHeadline,
+          plainReason: dayReason,
+          waterDemandMmDay: dayDemand,
+          rainMm: dayRainMm,
+          rainProbPct: dayRainProb,
+          rainNotice: dayRainNotice,
+        ),
+      );
+    }
+
     return IrrigationEvaluation(
       score: score,
       status: status,
@@ -617,6 +749,7 @@ class CropDecisionEngine {
       rainNotice: rainNotice,
       tomorrowRainNotice: tomorrowRainNotice,
       periods: periods,
+      days: irrigationDays,
     );
   }
 

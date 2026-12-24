@@ -1,55 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Cena OS-2026-02: Ceu Nublado (tons ardosia luminosos + sol velado + camadas de nuvem) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#263B59"
-                android:centerColor="#3C5473"
-                android:endColor="#506A8A" />
-            <stroke android:width="1dp" android:color="#33CBD5E1" />
+                android:startColor="#334863"
+                android:centerColor="#4C6482"
+                android:endColor="#6A809C" />
             <corners android:radius="20dp" />
         </shape>
     </item>
-    <!-- Sol suave espiando atras da camada de nuvens -->
-    <item android:top="-18dp" android:right="24dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="126dp" android:height="126dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="63dp"
-                android:startColor="#5AFDE68A"
-                android:centerColor="#28F59E0B"
-                android:endColor="#00F59E0B" />
-        </shape>
-    </item>
-    <!-- Bancos de nuvens em camadas -->
-    <item android:top="-8dp" android:left="-24dp" android:gravity="top|start">
-        <shape android:shape="oval">
-            <size android:width="190dp" android:height="74dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#66CBD5E1"
-                android:endColor="#1A334155" />
-        </shape>
-    </item>
-    <item android:top="10dp" android:right="-24dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="180dp" android:height="68dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#70E2E8F0"
-                android:endColor="#201E293B" />
-        </shape>
-    </item>
-    <!-- Scrim de leitura -->
+    <item android:drawable="@drawable/widget_art_clouds_soft" android:gravity="top|fill_horizontal" />
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#240F172A"
-                android:centerColor="#520F172A"
-                android:endColor="#8C0F172A" />
+                android:startColor="#1A091322"
+                android:centerColor="#3D091322"
+                android:endColor="#82091322" />
+            <stroke android:width="1dp" android:color="#40FFFFFF" />
             <corners android:radius="20dp" />
         </shape>
     </item>

@@ -422,20 +422,19 @@ class _CompactTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mc = context.mcColors;
     final isDark = context.isDarkMode;
     final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
     final alertsActive = currentPath == AppRoutes.alerts;
     final accountActive = currentPath == AppRoutes.account;
     final pillBg = (glass?.mobileNavBg ??
             (isDark ? const Color(0xFF0A0F18) : Colors.white))
-        .withValues(alpha: isDark ? 0.54 : 0.66);
+        .withValues(alpha: isDark ? 0.56 : 0.72);
     final pillBorder = isDark
         ? Colors.white.withValues(alpha: 0.16)
         : Colors.black.withValues(alpha: 0.08);
 
-    // Cabecalho 100% flutuante (sem faixa retangular): apenas a pilula da logo
-    // e os botoes de acao flutuam sobre o conteudo rolavel com blur suave.
+    // Cabecalho 100% flutuante (sem faixa retangular nem bordas aninhadas):
+    // apenas a pilula da logo e a capsula de acoes flutuam com vidro limpo.
     return Row(
       children: [
         Flexible(
@@ -447,13 +446,13 @@ class _CompactTopBar extends StatelessWidget {
             child: ClipRRect(
               borderRadius: AppRadii.pillBorder,
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 46),
+                  height: 48,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: 9,
                   ),
+                  alignment: Alignment.centerLeft,
                   decoration: BoxDecoration(
                     color: pillBg,
                     borderRadius: AppRadii.pillBorder,
@@ -474,9 +473,10 @@ class _CompactTopBar extends StatelessWidget {
           child: ClipRRect(
             borderRadius: AppRadii.pillBorder,
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Container(
-                padding: const EdgeInsets.all(3),
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                 decoration: BoxDecoration(
                   color: pillBg,
                   borderRadius: AppRadii.pillBorder,
@@ -490,12 +490,11 @@ class _CompactTopBar extends StatelessWidget {
                       active: alertsActive,
                       onPressed: onTapAlerts,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     _TopIconButton(
                       icon: AppIconName.user,
                       tooltip: isAuthenticated ? 'Minha conta' : 'Entrar',
                       active: accountActive,
-                      borderColor: mc.borderSubtle,
                       onPressed: onTapAccount,
                     ),
                   ],
@@ -531,27 +530,27 @@ class _AlertBellButton extends StatelessWidget {
       child: Material(
         color: active
             ? mc.brandPrimary
-            : (hasAlerts ? mc.alertIconBg : mc.bgCard),
+            : (hasAlerts ? mc.alertIconBg : Colors.transparent),
         borderRadius: AppRadii.pillBorder,
         child: InkWell(
           borderRadius: AppRadii.pillBorder,
           onTap: onPressed,
           child: Container(
             constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
+              minWidth: 42,
               minHeight: 40,
             ),
             padding: EdgeInsets.symmetric(
-              horizontal: hasAlerts ? 10 : 12,
+              horizontal: hasAlerts ? 10 : 10,
               vertical: 6,
             ),
             decoration: BoxDecoration(
               borderRadius: AppRadii.pillBorder,
-              border: Border.all(
-                color: active
-                    ? mc.brandPrimary
-                    : (hasAlerts ? mc.alertWarningBorder : mc.borderSubtle),
-              ),
+              border: active || hasAlerts
+                  ? Border.all(
+                      color: active ? mc.brandPrimary : mc.alertWarningBorder,
+                    )
+                  : null,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -599,14 +598,12 @@ class _TopIconButton extends StatelessWidget {
     required this.tooltip,
     required this.active,
     required this.onPressed,
-    this.borderColor,
   });
 
   final AppIconName icon;
   final String tooltip;
   final bool active;
   final VoidCallback onPressed;
-  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -615,14 +612,15 @@ class _TopIconButton extends StatelessWidget {
       tooltip: tooltip,
       onPressed: onPressed,
       constraints: const BoxConstraints(
-        minWidth: AppSpacing.minTouchTarget,
-        minHeight: AppSpacing.minTouchTarget,
+        minWidth: 42,
+        minHeight: 40,
       ),
+      padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
-        backgroundColor: active ? mc.brandSoftBg : mc.bgCard,
-        side: BorderSide(
-          color: active ? mc.borderHighlight : (borderColor ?? mc.borderSubtle),
-        ),
+        backgroundColor: active ? mc.brandSoftBg : Colors.transparent,
+        side: active
+            ? BorderSide(color: mc.borderHighlight)
+            : BorderSide.none,
         shape: const CircleBorder(),
       ),
       icon: AppIcon(

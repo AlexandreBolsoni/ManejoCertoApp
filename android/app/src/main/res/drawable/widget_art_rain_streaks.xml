@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Teto nublado volumetrico -->
+    <path
+        android:fillColor="#3894A3B8"
+        android:pathData="M-12,42 C24,10 88,8 134,28 C176,4 252,8 332,38 L332,56 L-12,56 Z" />
+    <!-- Plano distante: gotas finas inclinadas -->
+    <path
+        android:pathData="M28,48 l-6,22 M74,62 l-6,20 M122,44 l-6,22 M176,58 l-6,20 M232,48 l-6,22 M288,54 l-6,22 M52,102 l-6,20 M148,108 l-6,20 M258,104 l-6,20"
+        android:strokeWidth="1.0"
+        android:strokeColor="#48BAE6FD"
+        android:strokeLineCap="round" />
+    <!-- Plano medio: gotas intermediarias -->
+    <path
+        android:pathData="M44,54 l-8,28 M104,72 l-8,28 M164,46 l-8,28 M218,68 l-8,28 M274,44 l-8,28 M84,116 l-8,26 M192,114 l-8,28 M302,94 l-8,28"
+        android:strokeWidth="1.5"
+        android:strokeColor="#707DD3FC"
+        android:strokeLineCap="round" />
+    <!-- Plano frontal: gotas rapidas mais brilhantes -->
+    <path
+        android:pathData="M18,86 l-10,34 M136,78 l-10,36 M246,76 l-10,36 M298,48 l-10,34"
+        android:strokeWidth="2.1"
+        android:strokeColor="#95E0F2FE"
+        android:strokeLineCap="round" />
+</vector>

@@ -1,66 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Cena OS-2026-02: Sol entre Nuvens (sol radiante + nuvens organicas iluminadas) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#1E4B8A"
-                android:centerColor="#3568A4"
-                android:endColor="#4C82BA" />
-            <stroke android:width="1dp" android:color="#38FFFFFF" />
+                android:startColor="#164B8A"
+                android:centerColor="#2B6EB5"
+                android:endColor="#5796D1" />
             <corners android:radius="20dp" />
         </shape>
     </item>
-    <!-- Sol brilhando atras das nuvens -->
-    <item android:top="-30dp" android:right="-12dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="140dp" android:height="140dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="70dp"
-                android:startColor="#88FDE047"
-                android:centerColor="#38F59E0B"
-                android:endColor="#00F59E0B" />
-        </shape>
-    </item>
-    <item android:top="10dp" android:right="32dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="38dp" android:height="38dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="19dp"
-                android:startColor="#F0FFFFFF"
-                android:centerColor="#CCFEF08A"
-                android:endColor="#44F59E0B" />
-        </shape>
-    </item>
-    <!-- Nuvens fofas suaves -->
-    <item android:top="18dp" android:right="-18dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="120dp" android:height="52dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#88F1F5F9"
-                android:endColor="#2294A3B8" />
-        </shape>
-    </item>
-    <item android:top="8dp" android:left="-20dp" android:gravity="top|start">
-        <shape android:shape="oval">
-            <size android:width="140dp" android:height="54dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#55E2E8F0"
-                android:endColor="#1064748B" />
-        </shape>
-    </item>
-    <!-- Scrim de contraste -->
+    <item android:drawable="@drawable/widget_art_sun_rays" android:gravity="top|end" />
+    <item android:drawable="@drawable/widget_art_clouds_soft" android:gravity="top|fill_horizontal" />
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#1F0B1426"
-                android:centerColor="#480B1426"
-                android:endColor="#860B1426" />
+                android:startColor="#12071222"
+                android:centerColor="#33071222"
+                android:endColor="#7A071222" />
+            <stroke android:width="1dp" android:color="#45FFFFFF" />
             <corners android:radius="20dp" />
         </shape>
     </item>

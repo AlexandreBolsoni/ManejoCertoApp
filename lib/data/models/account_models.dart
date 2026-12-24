@@ -70,6 +70,54 @@ class MarketVisibilityPreferences {
   }
 }
 
+@immutable
+class NotificationCategoriesPreferences {
+  const NotificationCategoriesPreferences({
+    this.officialAlerts = true,
+    this.weatherChanges = true,
+    this.managementWindows = true,
+    this.dailySummary = false,
+  });
+
+  factory NotificationCategoriesPreferences.fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return const NotificationCategoriesPreferences();
+    }
+    return NotificationCategoriesPreferences(
+      officialAlerts: raw['officialAlerts'] != false,
+      weatherChanges: raw['weatherChanges'] != false,
+      managementWindows: raw['managementWindows'] != false,
+      dailySummary: raw['dailySummary'] == true,
+    );
+  }
+
+  final bool officialAlerts;
+  final bool weatherChanges;
+  final bool managementWindows;
+  final bool dailySummary;
+
+  Map<String, dynamic> toJson() => {
+        'officialAlerts': officialAlerts,
+        'weatherChanges': weatherChanges,
+        'managementWindows': managementWindows,
+        'dailySummary': dailySummary,
+      };
+
+  NotificationCategoriesPreferences copyWith({
+    bool? officialAlerts,
+    bool? weatherChanges,
+    bool? managementWindows,
+    bool? dailySummary,
+  }) {
+    return NotificationCategoriesPreferences(
+      officialAlerts: officialAlerts ?? this.officialAlerts,
+      weatherChanges: weatherChanges ?? this.weatherChanges,
+      managementWindows: managementWindows ?? this.managementWindows,
+      dailySummary: dailySummary ?? this.dailySummary,
+    );
+  }
+}
+
 /// Preferencias completas de conta (todas efetivas no nativo — Q6 e Q8).
 /// Espelha `UserPreferencesModel` e `account_data/{uid}_preferences` (<= 25 campos).
 @immutable
@@ -85,6 +133,7 @@ class UserPreferencesModel {
     this.compactMarketCards = false,
     this.language = 'Português (Brasil)',
     this.marketVisibility = const MarketVisibilityPreferences(),
+    this.notificationCategories = const NotificationCategoriesPreferences(),
     this.updatedAtUtc,
     this.deviceId,
   });
@@ -105,6 +154,9 @@ class UserPreferencesModel {
           : 'Português (Brasil)',
       marketVisibility:
           MarketVisibilityPreferences.fromJson(json['marketVisibility']),
+      notificationCategories: NotificationCategoriesPreferences.fromJson(
+        json['notificationCategories'],
+      ),
       updatedAtUtc:
           updRaw is String ? DateTime.tryParse(updRaw)?.toUtc() : null,
       deviceId: json['deviceId']?.toString(),
@@ -121,6 +173,7 @@ class UserPreferencesModel {
   final bool compactMarketCards;
   final String language;
   final MarketVisibilityPreferences marketVisibility;
+  final NotificationCategoriesPreferences notificationCategories;
   final DateTime? updatedAtUtc;
   final String? deviceId;
 
@@ -136,6 +189,7 @@ class UserPreferencesModel {
         'compactMarketCards': compactMarketCards,
         'language': language,
         'marketVisibility': marketVisibility.toJson(),
+        'notificationCategories': notificationCategories.toJson(),
         if (updatedAtUtc != null)
           'updatedAtIso': updatedAtUtc!.toIso8601String(),
         if (deviceId != null) 'deviceId': deviceId,
@@ -152,6 +206,7 @@ class UserPreferencesModel {
     bool? compactMarketCards,
     String? language,
     MarketVisibilityPreferences? marketVisibility,
+    NotificationCategoriesPreferences? notificationCategories,
     DateTime? updatedAtUtc,
     String? deviceId,
   }) {
@@ -167,6 +222,8 @@ class UserPreferencesModel {
       compactMarketCards: compactMarketCards ?? this.compactMarketCards,
       language: language ?? this.language,
       marketVisibility: marketVisibility ?? this.marketVisibility,
+      notificationCategories:
+          notificationCategories ?? this.notificationCategories,
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
       deviceId: deviceId ?? this.deviceId,
     );

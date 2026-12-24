@@ -1,0 +1,292 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:manejo_certo/core/agronomy/crop_decision_engine.dart';
+import 'package:manejo_certo/core/agronomy/crop_knowledge_base.dart';
+import 'package:manejo_certo/core/agronomy/crop_models.dart';
+import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
+import 'package:manejo_certo/core/network/cached_resource.dart';
+import 'package:manejo_certo/core/notifications/push_notification_service.dart';
+import 'package:manejo_certo/data/models/account_models.dart';
+import 'package:manejo_certo/data/models/weather_models.dart';
+import 'package:manejo_certo/data/repositories/weather_repository.dart';
+
+IntegratedWeatherSnapshot _buildTestSnapshot({
+  int weatherCode = 2,
+  double todayRainMm = 0,
+  List<DailyForecastItem>? daily,
+}) {
+  final nowUtc = DateTime.utc(2026, 12, 24, 15);
+  return IntegratedWeatherSnapshot(
+    id: 'test-v220',
+    farmName: 'Fazenda Teste',
+    city: 'Vitória',
+    stateUf: 'ES',
+    latitude: -20.31,
+    longitude: -40.31,
+    syncedAtUtc: nowUtc,
+    forecastSource: 'Open-Meteo API',
+    currentTempC: 26,
+    feelsLikeC: 27,
+    conditionText: 'Sol entre nuvens',
+    conditionIcon: 'cloudSun',
+    weatherCode: weatherCode,
+    isDay: true,
+    humidityPct: 62,
+    dewPointC: 18,
+    deltaTStullC: 4.6,
+    pressureHpa: 1014,
+    windSpeedKmh: 8,
+    windGustKmh: 12,
+    windDirectionDeg: 90,
+    windCardinal: 'L',
+    uvIndex: 7,
+    visibilityKm: 10,
+    todayRainMm: todayRainMm,
+    tomorrowRainMm: 2,
+    et0Mm: 4.5,
+    sunriseTime: '05:30',
+    sunsetTime: '18:15',
+    highTempC: 30,
+    lowTempC: 20,
+    hourlySlots: const [],
+    daily: daily ??
+        const [
+          DailyForecastItem(
+            dateIso: '2026-12-24',
+            dayLabel: 'Hoje',
+            iconName: 'cloudSun',
+            rainProbPct: 15,
+            rainSumMm: 0,
+            minTempC: 20,
+            maxTempC: 30,
+            rangeStartPct: 10,
+            rangeWidthPct: 60,
+          ),
+          DailyForecastItem(
+            dateIso: '2026-12-25',
+            dayLabel: 'Sex.',
+            iconName: 'cloudRain',
+            rainProbPct: 80,
+            rainSumMm: 18,
+            minTempC: 19,
+            maxTempC: 26,
+            rangeStartPct: 10,
+            rangeWidthPct: 50,
+          ),
+          DailyForecastItem(
+            dateIso: '2026-12-26',
+            dayLabel: 'Sáb.',
+            iconName: 'sun',
+            rainProbPct: 10,
+            rainSumMm: 0,
+            minTempC: 20,
+            maxTempC: 31,
+            rangeStartPct: 10,
+            rangeWidthPct: 65,
+          ),
+        ],
+    inmetStation: const InmetStationTelemetry(
+      stationCode: 'A612',
+      stationName: 'Vitória',
+      municipality: 'Vitória',
+      uf: 'ES',
+      latitude: -20.31,
+      longitude: -40.31,
+      distanceKm: 5,
+      temperatureC: 26,
+      humidityPct: 62,
+      dewPointC: 18,
+      pressureHpa: 1014,
+      windSpeedKmh: 8,
+      windGustKmh: 12,
+      windDirectionDeg: 90,
+      solarRadiationKj: 1200,
+      rainLastHourMm: 0,
+      rain24hMm: 0,
+      measuredAt: 'agora',
+    ),
+    nearbyStations: const [],
+    anaHydro: const AnaHydroStationTelemetry(
+      stationCode: '56990805',
+      stationName: 'Vitória',
+      riverName: 'Santa Maria',
+      basinName: 'Litoral ES',
+      municipality: 'Vitória',
+      uf: 'ES',
+      riverLevelCm: 120,
+      alertLevelCm: 350,
+      flowRateM3s: 18.4,
+      accumulatedRain24hMm: 0,
+      accumulatedRain72hMm: 2,
+      hydroStatus: 'Normal',
+      measuredAt: 'agora',
+    ),
+    embrapa: const EmbrapaAgritempoTelemetry(
+      et0PenmanMm: 4.5,
+      waterBalanceMm: -3.0,
+      soilMoisturePct: 48,
+      driftRiskLabel: 'Baixo',
+      agronomicSummary: 'Estável',
+      updatedAtIso: '2026-12-24T15:00:00Z',
+    ),
+    triangulation: const TriangulationReport(
+      confidencePct: 92,
+      tempSpreadC: 0.5,
+      triangulatedTempC: 26,
+      triangulatedHumidityPct: 62,
+      triangulatedWindKmh: 8,
+      triangulatedRainMm: 0,
+      triangulatedPressureHpa: 1014,
+      methodLabel: 'IDW 3 fontes',
+      sources: <TriangulationSourceWeight>[],
+    ),
+    officialAlerts: const [],
+    lightningRisk: const LiveLightningTelemetry(
+      activeNow: false,
+      upcomingSoon: false,
+      wmoCode: 2,
+      capeJkg: 200,
+      currentRainMmH: 0,
+      riskLevel: 'none',
+      summary: 'Sem atividade elétrica.',
+    ),
+    providers: const [],
+  );
+}
+
+void main() {
+  setUpAll(() async {
+    await initializeDateFormatting('pt_BR');
+  });
+
+  group('v2.20 Refinements', () {
+    test('Irrigation 7-day selector defaults to Hoje and holds on rainy future day', () {
+      final snap = _buildTestSnapshot();
+      final crop = CropKnowledgeBase.genericFallback;
+      final irr = CropDecisionEngine.evaluateIrrigationToday(
+        snap,
+        crop,
+        nowLocal: DateTime(2026, 12, 24, 9),
+      );
+
+      expect(irr.days.length, 7);
+      expect(irr.days.first.dayOffset, 0);
+      expect(irr.days.first.dayLabel, 'Hoje');
+      expect(irr.days[1].status, AdvisoryTemporalStatus.unfavorable);
+      expect(irr.days[1].statusLabel, 'Segurar rega');
+      expect(irr.days[2].status, isNot(AdvisoryTemporalStatus.unfavorable));
+    });
+
+    test('classifyDailyCondition distinguishes sunny, overcast, fog, rain and storm', () {
+      final sunny = WeatherRepository.classifyDailyCondition(
+        dayCode: 1,
+        rainProbPct: 10,
+        rainSumMm: 0,
+        daySlots: const [
+          HourlyWeatherSlot(
+            isoTime: '2026-12-24T12:00',
+            hour24: 12,
+            dayOffset: 0,
+            tempC: 29,
+            humidityPct: 52,
+            rainMm: 0,
+            rainProbPct: 10,
+            windKmh: 7,
+            weatherCode: 0,
+            cloudCoverPct: 12,
+          ),
+        ],
+        sunshineDurationSec: 38000,
+      );
+      expect(sunny.icon, 'sun');
+      expect(sunny.label, 'Ensolarado');
+
+      final overcast = WeatherRepository.classifyDailyCondition(
+        dayCode: 3,
+        rainProbPct: 20,
+        rainSumMm: 0,
+        daySlots: const [
+          HourlyWeatherSlot(
+            isoTime: '2026-12-24T12:00',
+            hour24: 12,
+            dayOffset: 0,
+            tempC: 23,
+            humidityPct: 78,
+            rainMm: 0,
+            rainProbPct: 20,
+            windKmh: 9,
+            weatherCode: 3,
+            cloudCoverPct: 90,
+          ),
+        ],
+        sunshineDurationSec: 5000,
+      );
+      expect(overcast.icon, 'cloud');
+      expect(overcast.label, 'Nublado');
+
+      final fog = WeatherRepository.classifyDailyCondition(
+        dayCode: 45,
+        rainProbPct: 15,
+        rainSumMm: 0,
+        daySlots: const [],
+      );
+      expect(fog.icon, 'fog');
+      expect(fog.label, 'Neblina');
+
+      final storm = WeatherRepository.classifyDailyCondition(
+        dayCode: 3,
+        rainProbPct: 85,
+        rainSumMm: 22,
+        daySlots: const [],
+        hasStormOfficialAlert: true,
+      );
+      expect(storm.icon, 'cloudLightning');
+      expect(storm.label, 'Tempestade');
+    });
+
+    test('WidgetSnapshotV1 preserves solarPhase and fog icon through JSON round-trip', () {
+      final snap = _buildTestSnapshot(weatherCode: 45);
+      final widgetSnap = WidgetSnapshotV1.fromWeatherSnapshot(
+        weather: snap,
+        accountId: 'uid-1',
+        locationId: 'loc-1',
+        origin: DataOrigin.live,
+        metricUnits: true,
+        isOffline: false,
+        solarPhase: 'dusk',
+      );
+      expect(widgetSnap.conditionIcon, 'fog');
+      expect(widgetSnap.solarPhase, 'dusk');
+
+      final parsed = WidgetSnapshotV1.tryFromJsonString(widgetSnap.toJsonString());
+      expect(parsed, isNotNull);
+      expect(parsed!.conditionIcon, 'fog');
+      expect(parsed.solarPhase, 'dusk');
+    });
+
+    test('Notification channels & UserPreferencesModel notificationCategories round-trip', () {
+      expect(
+        PushNotificationService.resolveChannelId('weather'),
+        PushNotificationService.channelWeatherId,
+      );
+      expect(
+        PushNotificationService.resolveChannelId('management'),
+        PushNotificationService.channelManagementId,
+      );
+
+      const prefs = UserPreferencesModel(
+        notificationCategories: NotificationCategoriesPreferences(
+          officialAlerts: true,
+          weatherChanges: true,
+          managementWindows: false,
+          dailySummary: true,
+        ),
+      );
+      final roundTrip = UserPreferencesModel.fromJson(prefs.toJson());
+      expect(roundTrip.notificationCategories.officialAlerts, isTrue);
+      expect(roundTrip.notificationCategories.weatherChanges, isTrue);
+      expect(roundTrip.notificationCategories.managementWindows, isFalse);
+      expect(roundTrip.notificationCategories.dailySummary, isTrue);
+    });
+  });
+}

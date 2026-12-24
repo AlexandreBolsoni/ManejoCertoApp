@@ -402,6 +402,7 @@ class WeatherRepository {
               10,
           weatherCode: numAt(hourly['weather_code'], i, 2).round(),
           isNight: slotIsNight,
+          cloudCoverPct: numAt(hourly['cloud_cover'], i, -1).round().clamp(-1, 100),
         ),
       );
     }
@@ -441,14 +442,51 @@ class WeatherRepository {
               .clamp(rangeStart + 2, math.max(rangeStart + 2, rangeStart + rangeWidth - 2))
           : null;
       final dayCode = numAt(daily['weather_code'], i, 2).round();
+      final dayRainProb =
+          numAt(daily['precipitation_probability_max'], i, 0).round().clamp(0, 100);
+      final dayRainSum = (numAt(daily['precipitation_sum'], i, 0) * 10).round() / 10;
+      final sunshineSec = numAt(daily['sunshine_duration'], i, -1);
+      final dayWindMax =
+          ((numAt(daily['wind_speed_10m_max'], i, windSpeedKmh)) * 10).round() / 10;
+      final daySlots = slots
+          .where((s) => s.dayOffset == i)
+          .toList(growable: false);
+      final dayAlertStorm = officialAlerts.any((a) {
+        if (a.isExpiredAt(nowUtc)) return false;
+        final matchesStorm = RegExp(
+          r'tempestade|raio|descarga|granizo|chuvas intensas',
+          caseSensitive: false,
+        ).hasMatch('${a.event} ${a.risks.join(' ')}');
+        if (!matchesStorm) return false;
+        final start = a.startsAtUtc?.subtract(const Duration(hours: 3));
+        final end = a.endsAtUtc?.subtract(const Duration(hours: 3));
+        if (dt == null) return i == 0;
+        final dayStart = DateTime(dt.year, dt.month, dt.day);
+        final dayEnd = dayStart.add(const Duration(days: 1));
+        if (start != null && !start.isBefore(dayEnd)) return false;
+        if (end != null && end.isBefore(dayStart)) return false;
+        return true;
+      });
+      final refined = classifyDailyCondition(
+        dayCode: dayCode,
+        rainProbPct: dayRainProb,
+        rainSumMm: dayRainSum,
+        daySlots: daySlots,
+        sunshineDurationSec: sunshineSec >= 0 ? sunshineSec : null,
+        hasStormOfficialAlert: dayAlertStorm,
+        liveCurrentCode: i == 0 ? currentCode : null,
+        liveCurrentRainMmH: i == 0 ? currentRainMmH : null,
+      );
       dailyItems.add(
         DailyForecastItem(
           dateIso: dateStr,
           dayLabel: dayLabel,
-          iconName: mapWmoCode(dayCode, isNight: false).icon,
-          rainProbPct:
-              numAt(daily['precipitation_probability_max'], i, 0).round().clamp(0, 100),
-          rainSumMm: (numAt(daily['precipitation_sum'], i, 0) * 10).round() / 10,
+          iconName: refined.icon,
+          conditionLabel: refined.label,
+          cloudCoverPct: refined.cloudCoverPct,
+          windMaxKmh: dayWindMax,
+          rainProbPct: dayRainProb,
+          rainSumMm: dayRainSum,
           minTempC: minT,
           maxTempC: maxT,
           rangeStartPct: rangeStart,
@@ -991,6 +1029,113 @@ class WeatherRepository {
       return (icon: 'cloudLightning', label: 'Trovoada / Tempestade');
     }
     return (icon: isNight ? 'cloudMoon' : 'cloudSun', label: 'Nublado');
+  }
+
+  /// Classificacao fina diaria para os 7 dias combinando TODAS as variaveis e
+  /// fontes disponiveis: WMO diario + WMO horario diurno + volume/probabilidade
+  /// de chuva + cobertura de nuvens (`cloud_cover`) + insolacao (`sunshine_duration`)
+  /// + alertas oficiais INMET/Defesa Civil + telemetria atual (no dia 0).
+  static ({String icon, String label, int cloudCoverPct}) classifyDailyCondition({
+    required int dayCode,
+    required int rainProbPct,
+    required double rainSumMm,
+    required List<HourlyWeatherSlot> daySlots,
+    double? sunshineDurationSec,
+    bool hasStormOfficialAlert = false,
+    int? liveCurrentCode,
+    double? liveCurrentRainMmH,
+  }) {
+    final daytimeSlots = daySlots
+        .where((s) => s.hour24 >= 6 && s.hour24 <= 18)
+        .toList(growable: false);
+    final refSlots = daytimeSlots.isNotEmpty ? daytimeSlots : daySlots;
+
+    final hasHourlyThunder = daySlots.any((s) => s.weatherCode >= 95 && s.weatherCode <= 99);
+    final hasDaytimeFog = refSlots.any((s) => s.weatherCode == 45 || s.weatherCode == 48);
+    final rainSlotsCount = daySlots
+        .where((s) => s.rainMm >= 0.4 || (s.weatherCode >= 51 && s.weatherCode <= 86))
+        .length;
+    var peakHourlyRainMm = liveCurrentRainMmH ?? 0.0;
+    for (final s in daySlots) {
+      if (s.rainMm > peakHourlyRainMm) peakHourlyRainMm = s.rainMm;
+    }
+
+    final validClouds = refSlots
+        .where((s) => s.cloudCoverPct >= 0)
+        .map((s) => s.cloudCoverPct)
+        .toList(growable: false);
+    final avgCloudCover = validClouds.isNotEmpty
+        ? (validClouds.reduce((a, b) => a + b) / validClouds.length).round()
+        : (dayCode == 0
+            ? 10
+            : dayCode == 1
+                ? 25
+                : dayCode == 2
+                    ? 55
+                    : dayCode == 3
+                        ? 85
+                        : 70);
+
+    // Razao de sol real (insolacao diaria / ~12h de fotoperiodo tropical)
+    final sunRatio = sunshineDurationSec != null && sunshineDurationSec >= 0
+        ? (sunshineDurationSec / 43200.0).clamp(0.0, 1.0)
+        : null;
+
+    // 1. Tempestade / Trovoada (apenas com sinal real de trovoada ou alerta + chuva relevante)
+    final isStorm = hasHourlyThunder ||
+        (dayCode >= 95 && dayCode <= 99) ||
+        (liveCurrentCode != null && liveCurrentCode >= 95 && liveCurrentCode <= 99) ||
+        (hasStormOfficialAlert && (rainSumMm >= 8.0 || rainProbPct >= 65));
+    if (isStorm) {
+      return (
+        icon: 'cloudLightning',
+        label: 'Tempestade',
+        cloudCoverPct: math.max(avgCloudCover, 80),
+      );
+    }
+
+    // 2. Chuva (volume real, pancadas ou probabilidade alta acompanhada de precipitacao)
+    final isStrongRain = rainSumMm >= 18.0 || peakHourlyRainMm >= 6.0;
+    final isModerateRain = rainSumMm >= 3.5 ||
+        peakHourlyRainMm >= 1.8 ||
+        (rainProbPct >= 68 && (rainSumMm >= 0.6 || rainSlotsCount >= 2));
+    final isIsolatedRain = rainSumMm >= 0.8 ||
+        peakHourlyRainMm >= 0.6 ||
+        (rainSlotsCount >= 2 && rainProbPct >= 48) ||
+        (dayCode >= 51 && dayCode <= 86 && (rainSumMm >= 0.4 || rainProbPct >= 50));
+
+    if (isStrongRain) {
+      return (icon: 'cloudRain', label: 'Chuva forte', cloudCoverPct: math.max(avgCloudCover, 80));
+    }
+    if (isModerateRain) {
+      return (icon: 'cloudRain', label: 'Chuva', cloudCoverPct: math.max(avgCloudCover, 72));
+    }
+    if (isIsolatedRain) {
+      return (icon: 'cloudRain', label: 'Chuva isolada', cloudCoverPct: math.max(avgCloudCover, 58));
+    }
+
+    // 3. Neblina / Nevoeiro
+    if ((dayCode == 45 || dayCode == 48 || hasDaytimeFog) && rainSumMm < 0.8) {
+      return (icon: 'fog', label: 'Neblina', cloudCoverPct: math.max(avgCloudCover, 68));
+    }
+
+    // 4. Nublado vs Sol entre nuvens vs Ensolarado (usando cloud_cover + sunshine_duration)
+    final isOvercast = (validClouds.isNotEmpty && avgCloudCover >= 76) ||
+        (sunRatio != null && sunRatio < 0.28) ||
+        (validClouds.isEmpty && dayCode == 3);
+    if (isOvercast) {
+      return (icon: 'cloud', label: 'Nublado', cloudCoverPct: math.max(avgCloudCover, 78));
+    }
+
+    final isPartlyCloudy = (validClouds.isNotEmpty && avgCloudCover >= 28) ||
+        (sunRatio != null && sunRatio < 0.72) ||
+        rainProbPct >= 35 ||
+        dayCode == 2;
+    if (isPartlyCloudy) {
+      return (icon: 'cloudSun', label: 'Sol entre nuvens', cloudCoverPct: avgCloudCover);
+    }
+
+    return (icon: 'sun', label: 'Ensolarado', cloudCoverPct: avgCloudCover);
   }
 
   Future<_CachedSnapshotEntry?> _readSnapshotFromDb(String id) async {

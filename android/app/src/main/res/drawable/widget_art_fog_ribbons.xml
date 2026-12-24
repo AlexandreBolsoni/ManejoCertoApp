@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Faixas horizontais organicas de bruma / neblina matinal (OS-2.5) -->
+    <path
+        android:fillColor="#38FFFBEB"
+        android:pathData="M-20,38 Q80,22 180,36 T340,34 L340,56 Q220,66 110,52 T-20,58 Z" />
+    <path
+        android:fillColor="#44F8FAFC"
+        android:pathData="M-20,76 Q95,60 205,76 T340,72 L340,98 Q210,110 100,94 T-20,100 Z" />
+    <path
+        android:fillColor="#30E2E8F0"
+        android:pathData="M-20,118 Q110,104 225,118 T340,114 L340,142 Q215,152 105,138 T-20,144 Z" />
+</vector>

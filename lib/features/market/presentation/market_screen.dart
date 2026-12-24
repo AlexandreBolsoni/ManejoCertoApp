@@ -95,11 +95,12 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
     final marketAsync = ref.watch(_marketOverviewProvider);
 
     final topInset = AppBreakpoints.of(context).isCompact
-        ? MediaQuery.paddingOf(context).top + 56
+        ? MediaQuery.paddingOf(context).top + 68
         : 0.0;
 
     return RefreshIndicator(
       edgeOffset: topInset,
+      displacement: 30,
       onRefresh: () async {
         ref.invalidate(_marketOverviewProvider);
         await ref.read(_marketOverviewProvider.future);

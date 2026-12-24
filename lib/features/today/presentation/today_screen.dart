@@ -11,6 +11,7 @@ import '../../../core/agronomy/crop_models.dart';
 import '../../../core/home_widget/home_widget_bridge.dart';
 import '../../../core/home_widget/widget_snapshot.dart';
 import '../../../core/network/network.dart';
+import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/sensors/device_compass_service.dart';
 import '../../../core/theme/theme.dart';
@@ -43,6 +44,7 @@ class TodayScreen extends ConsumerStatefulWidget {
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
   String? _selectedCrop;
+  int _selectedIrrigationDayIdx = 0;
   int _selectedSprayDayIdx = 0;
   String? _lastPushedWidgetKey;
   String? _lastPushedSolarKey;
@@ -130,8 +132,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 
       final irrLabel = advisory?.irrigation.headline ?? '';
       final sprayLabel = advisory?.spraying.bestWeekDayHeadline ?? '';
+      final solarPhaseName =
+          SolarAtmosphereScope.maybeOf(context)?.phase.name ??
+              (snapshot.isDay ? 'day' : 'night');
       final widgetKey =
-          '${snapshot.id}_${snapshot.syncedAtUtc.toIso8601String()}_${prefs.metricUnits}_${network.isOnline}_${irrLabel}_$sprayLabel';
+          '${snapshot.id}_${snapshot.syncedAtUtc.toIso8601String()}_${prefs.metricUnits}_${network.isOnline}_${solarPhaseName}_${irrLabel}_$sprayLabel';
       if (_lastPushedWidgetKey != widgetKey) {
         _lastPushedWidgetKey = widgetKey;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -147,8 +152,18 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     isOffline: !network.isOnline,
                     irrigationWindow: irrLabel,
                     sprayingWindow: sprayLabel,
+                    solarPhase: solarPhaseName,
                     fetchedAtUtc: snapshotRes.fetchedAtUtc,
                   ),
+                ),
+          );
+          unawaited(
+            ref
+                .read(pushNotificationServiceProvider)
+                .evaluateAndNotifyLocalConditions(
+                  snapshot: snapshot,
+                  prefs: prefs,
+                  advisory: advisory,
                 ),
           );
         });
@@ -161,11 +176,12 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     );
 
     final compactTopOffset = AppBreakpoints.of(context).isCompact
-        ? MediaQuery.paddingOf(context).top + 56
+        ? MediaQuery.paddingOf(context).top + 68
         : 0.0;
 
     return RefreshIndicator(
       edgeOffset: compactTopOffset,
+      displacement: 30,
       onRefresh: () async {
         if (isUnlocked) {
           ref.invalidate(
@@ -295,6 +311,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                 selected: showAllCropsMode,
                                 onTap: () => setState(() {
                                   _selectedCrop = null;
+                                  _selectedIrrigationDayIdx = 0;
                                   _selectedSprayDayIdx = 0;
                                 }),
                               ),
@@ -309,6 +326,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                 isFocused: crop == effectiveSelectedCrop,
                                 onTap: () => setState(() {
                                   _selectedCrop = crop;
+                                  _selectedIrrigationDayIdx = 0;
                                   _selectedSprayDayIdx = 0;
                                 }),
                               ),
@@ -318,15 +336,19 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     ),
                     const SizedBox(height: AppSpacing.sm),
                   ],
-                  // 1-2. Irrigacao (Geral ou cultura focada) + Pulverizacao 7 dias (SEMPRE visivel)
+                  // 1-2. Irrigacao (Geral ou cultura focada, com seletor 7 dias) + Pulverizacao 7 dias
                   if (advisory != null) ...[
                     AdaptiveBentoGrid(
                       items: [
                         AdaptiveBentoItem(
                           child: _IrrigationBentoCard(
                             advisory: advisory,
+                            selectedIndex: _selectedIrrigationDayIdx,
                             metricUnits: prefs.metricUnits,
                             isGeneralMode: showAllCropsMode,
+                            onSelectDay: (idx) => setState(
+                              () => _selectedIrrigationDayIdx = idx,
+                            ),
                           ),
                         ),
                         AdaptiveBentoItem(
@@ -480,24 +502,44 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 class _IrrigationBentoCard extends StatelessWidget {
   const _IrrigationBentoCard({
     required this.advisory,
+    required this.selectedIndex,
     required this.metricUnits,
+    required this.onSelectDay,
     this.isGeneralMode = false,
   });
 
   final CropAdvisoryDigest advisory;
+  final int selectedIndex;
   final bool metricUnits;
+  final ValueChanged<int> onSelectDay;
   final bool isGeneralMode;
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     final irr = advisory.irrigation;
+    final safeIdx = irr.days.isEmpty
+        ? 0
+        : selectedIndex.clamp(0, irr.days.length - 1);
+    final selectedDay = irr.days.isNotEmpty ? irr.days[safeIdx] : null;
+    final isTodaySelected = selectedDay == null || selectedDay.dayOffset == 0;
+
     final now = DateTime.now();
     final nowHour = now.hour + now.minute / 60.0;
-    final tone = irr.status == AdvisoryTemporalStatus.unfavorable
+    final activeStatus = selectedDay?.status ?? irr.status;
+    final activeStatusLabel = selectedDay?.statusLabel ?? irr.statusLabel;
+    final activeHeadline = selectedDay?.headline ?? irr.headline;
+    final activeReason = selectedDay?.plainReason ?? irr.plainReason;
+    final activeStart = selectedDay?.startHour ?? irr.bestStartHourToday;
+    final activeEnd = selectedDay?.endHour ?? irr.bestEndHourToday;
+    final activeDemand = selectedDay?.waterDemandMmDay ?? irr.waterDemandMmDay;
+    final activeRainNotice =
+        selectedDay != null ? selectedDay.rainNotice : irr.rainNotice;
+
+    final tone = activeStatus == AdvisoryTemporalStatus.unfavorable
         ? AppBadgeTone.warning
-        : (irr.status == AdvisoryTemporalStatus.inProgress ||
-                irr.status == AdvisoryTemporalStatus.available
+        : (activeStatus == AdvisoryTemporalStatus.inProgress ||
+                activeStatus == AdvisoryTemporalStatus.available
             ? AppBadgeTone.brand
             : AppBadgeTone.info);
 
@@ -510,11 +552,31 @@ class _IrrigationBentoCard extends StatelessWidget {
                 ? 'Irrigação · Geral'
                 : 'Irrigação · ${advisory.crop.name}',
             leading: const AppIcon(AppIconName.drop, size: 16),
-            trailing: AppStatusBadge(label: irr.statusLabel, tone: tone),
+            trailing: AppStatusBadge(label: activeStatusLabel, tone: tone),
           ),
+          if (irr.days.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < irr.days.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _SprayDayPill(
+                        label: irr.days[i].dayLabel,
+                        selected: i == safeIdx,
+                        isBest: false,
+                        onTap: () => onSelectDay(i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
-            irr.headline,
+            activeHeadline,
             style: context.mcText.headlineSmall?.copyWith(
               color: mc.textPrimary,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -522,22 +584,22 @@ class _IrrigationBentoCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            irr.plainReason,
+            activeReason,
             style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
           ),
           const SizedBox(height: 12),
           IrrigationZoneTimeline(
-            startHour: irr.bestStartHourToday,
-            endHour: irr.bestEndHourToday,
-            nowHour: nowHour,
-            highlightColor: irr.status == AdvisoryTemporalStatus.unfavorable
+            startHour: activeStart,
+            endHour: activeEnd,
+            nowHour: isTodaySelected ? nowHour : null,
+            highlightColor: activeStatus == AdvisoryTemporalStatus.unfavorable
                 ? AppColors.statusOfflineDot
                 : mc.brandPrimary,
           ),
-          if (irr.rainNotice != null) ...[
+          if (activeRainNotice != null) ...[
             const SizedBox(height: 8),
             Text(
-              irr.rainNotice!,
+              activeRainNotice,
               style: context.mcText.labelSmall?.copyWith(
                 color: mc.alertWarningText,
               ),
@@ -549,7 +611,7 @@ class _IrrigationBentoCard extends StatelessWidget {
             runSpacing: 4,
             children: [
               Text(
-                'Demanda: ${UnitConverter.formatRain(irr.waterDemandMmDay, metricUnits: metricUnits)}/dia',
+                'Demanda: ${UnitConverter.formatRain(activeDemand, metricUnits: metricUnits)}/dia',
                 style: context.mcText.labelSmall?.copyWith(
                   color: mc.textPrimary,
                   fontWeight: FontWeight.w700,
@@ -557,7 +619,9 @@ class _IrrigationBentoCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'Amanhã: ${irr.bestTimeTomorrow}',
+                selectedDay != null && selectedDay.dayOffset > 0
+                    ? 'Chuva ${selectedDay.dayLabel}: ${UnitConverter.formatRain(selectedDay.rainMm, metricUnits: metricUnits)} (${selectedDay.rainProbPct}%)'
+                    : 'Amanhã: ${irr.bestTimeTomorrow}',
                 style: context.mcText.labelSmall?.copyWith(
                   color: mc.textSecondary,
                 ),
@@ -775,16 +839,47 @@ class _HourlyForecastBentoCard extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                AppIcon(
-                                  slots[i].rainProbPct >= 50
-                                      ? AppIconName.cloudRain
-                                      : (slots[i].isNight
+                                Builder(
+                                  builder: (context) {
+                                    final s = slots[i];
+                                    final AppIconName hIcon;
+                                    final Color hColor;
+                                    if (s.weatherCode >= 95 && s.weatherCode <= 99) {
+                                      hIcon = AppIconName.cloudLightning;
+                                      hColor = context.isDarkMode
+                                          ? const Color(0xFFC084FC)
+                                          : const Color(0xFF7C3AED);
+                                    } else if (s.rainProbPct >= 50 ||
+                                        s.rainMm >= 0.4 ||
+                                        (s.weatherCode >= 51 && s.weatherCode <= 86)) {
+                                      hIcon = AppIconName.cloudRain;
+                                      hColor = mc.infoText;
+                                    } else if (s.weatherCode == 45 || s.weatherCode == 48) {
+                                      hIcon = AppIconName.fog;
+                                      hColor = mc.textSecondary;
+                                    } else if (s.weatherCode == 3 || s.cloudCoverPct >= 75) {
+                                      hIcon = AppIconName.cloud;
+                                      hColor = mc.textSecondary;
+                                    } else if (s.weatherCode == 0 ||
+                                        (s.cloudCoverPct >= 0 && s.cloudCoverPct < 25 && s.weatherCode <= 1)) {
+                                      hIcon = s.isNight ? AppIconName.moon : AppIconName.sun;
+                                      hColor = s.isNight
+                                          ? const Color(0xFF93C5FD)
+                                          : (context.isDarkMode
+                                              ? const Color(0xFFFBBF24)
+                                              : const Color(0xFFD97706));
+                                    } else {
+                                      hIcon = s.isNight
                                           ? AppIconName.cloudMoon
-                                          : AppIconName.cloudSun),
-                                  size: 16,
-                                  color: slots[i].rainProbPct >= 50
-                                      ? mc.infoText
-                                      : mc.textSecondary,
+                                          : AppIconName.cloudSun;
+                                      hColor = s.isNight
+                                          ? const Color(0xFF93C5FD)
+                                          : (context.isDarkMode
+                                              ? const Color(0xFFFCD34D)
+                                              : const Color(0xFFEA580C));
+                                    }
+                                    return AppIcon(hIcon, size: 16, color: hColor);
+                                  },
                                 ),
                                 const SizedBox(height: 5),
                                 HourlyRainSplitPill(
@@ -829,9 +924,54 @@ class _DailyForecastBentoCard extends StatelessWidget {
   final List<DailyForecastItem> daily;
   final bool metricUnits;
 
+  static ({AppIconName icon, Color color, String fallbackLabel}) _resolveDailyVisual(
+    String iconName, {
+    required bool isDark,
+    required Color fallbackColor,
+  }) {
+    return switch (iconName) {
+      'sun' => (
+          icon: AppIconName.sun,
+          color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+          fallbackLabel: 'Ensolarado',
+        ),
+      'cloudSun' => (
+          icon: AppIconName.cloudSun,
+          color: isDark ? const Color(0xFFFCD34D) : const Color(0xFFEA580C),
+          fallbackLabel: 'Sol entre nuvens',
+        ),
+      'cloud' => (
+          icon: AppIconName.cloud,
+          color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF64748B),
+          fallbackLabel: 'Nublado',
+        ),
+      'fog' => (
+          icon: AppIconName.fog,
+          color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF64748B),
+          fallbackLabel: 'Neblina',
+        ),
+      'cloudRain' || 'rain' => (
+          icon: AppIconName.cloudRain,
+          color: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+          fallbackLabel: 'Chuva',
+        ),
+      'cloudLightning' || 'storm' => (
+          icon: AppIconName.cloudLightning,
+          color: isDark ? const Color(0xFFC084FC) : const Color(0xFF7C3AED),
+          fallbackLabel: 'Tempestade',
+        ),
+      _ => (
+          icon: AppIconName.cloudSun,
+          color: fallbackColor,
+          fallbackLabel: 'Variável',
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
+    final isDark = context.isDarkMode;
     if (daily.isEmpty) return const SizedBox.shrink();
 
     return AppCard(
@@ -844,119 +984,164 @@ class _DailyForecastBentoCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           for (final d in daily)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 48,
-                    child: Text(
-                      d.dayLabel,
-                      style: context.mcText.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: mc.textPrimary,
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 38,
-                    child: Text(
-                      '${d.rainProbPct}%',
-                      style: context.mcText.labelSmall?.copyWith(
-                        color: mc.infoText,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                  Text(
-                    UnitConverter.formatTemp(
-                      d.minTempC.toDouble(),
-                      metricUnits: metricUnits,
-                    ),
-                    style: context.mcText.bodySmall?.copyWith(
-                      color: mc.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final w = constraints.maxWidth;
-                        final left = w * (d.rangeStartPct / 100.0);
-                        final barW = (w * (d.rangeWidthPct / 100.0))
-                            .clamp(14.0, w - left);
-                        final dotLeft = d.currentDotPct != null
-                            ? (w * (d.currentDotPct! / 100.0) - 4)
-                                .clamp(0.0, w - 8)
-                            : null;
-                        return SizedBox(
-                          height: 10,
-                          child: Stack(
-                            alignment: Alignment.centerLeft,
-                            children: [
-                              Container(
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: mc.bgCardSubtle,
-                                  borderRadius: AppRadii.pillBorder,
-                                ),
+            Builder(
+              builder: (context) {
+                final visual = _resolveDailyVisual(
+                  d.iconName,
+                  isDark: isDark,
+                  fallbackColor: mc.textSecondary,
+                );
+                final condLabel = d.conditionLabel.isNotEmpty
+                    ? d.conditionLabel
+                    : visual.fallbackLabel;
+                final tooltipMsg = d.rainSumMm >= 0.4
+                    ? '$condLabel · ${d.rainProbPct}% (${UnitConverter.formatRain(d.rainSumMm, metricUnits: metricUnits)})'
+                    : '$condLabel · ${d.rainProbPct}% chuva';
+
+                return Tooltip(
+                  message: tooltipMsg,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            d.dayLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.mcText.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: mc.textPrimary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 26,
+                          child: Center(
+                            child: Semantics(
+                              label: condLabel,
+                              child: AppIcon(
+                                visual.icon,
+                                size: 18,
+                                color: visual.color,
                               ),
-                              Positioned(
-                                left: left,
-                                width: barW,
-                                child: Container(
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFF38BDF8),
-                                        Color(0xFFF59E0B),
-                                      ],
-                                    ),
-                                    borderRadius: AppRadii.pillBorder,
-                                  ),
-                                ),
-                              ),
-                              if (dotLeft != null)
-                                Positioned(
-                                  left: dotLeft,
-                                  child: Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: context.isDarkMode
-                                            ? Colors.black54
-                                            : mc.textPrimary,
-                                        width: 1.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            '${d.rainProbPct}%',
+                            style: context.mcText.labelSmall?.copyWith(
+                              color: d.rainProbPct >= 40
+                                  ? mc.infoText
+                                  : mc.textSecondary,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            UnitConverter.formatTemp(
+                              d.minTempC.toDouble(),
+                              metricUnits: metricUnits,
+                            ),
+                            textAlign: TextAlign.right,
+                            style: context.mcText.bodySmall?.copyWith(
+                              color: mc.textSecondary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final w = constraints.maxWidth;
+                              final left = w * (d.rangeStartPct / 100.0);
+                              final barW = (w * (d.rangeWidthPct / 100.0))
+                                  .clamp(14.0, w - left);
+                              final dotLeft = d.currentDotPct != null
+                                  ? (w * (d.currentDotPct! / 100.0) - 4)
+                                      .clamp(0.0, w - 8)
+                                  : null;
+                              return SizedBox(
+                                height: 10,
+                                child: Stack(
+                                  alignment: Alignment.centerLeft,
+                                  children: [
+                                    Container(
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: mc.bgCardSubtle,
+                                        borderRadius: AppRadii.pillBorder,
                                       ),
                                     ),
-                                  ),
+                                    Positioned(
+                                      left: left,
+                                      width: barW,
+                                      child: Container(
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [
+                                              Color(0xFF38BDF8),
+                                              Color(0xFFF59E0B),
+                                            ],
+                                          ),
+                                          borderRadius: AppRadii.pillBorder,
+                                        ),
+                                      ),
+                                    ),
+                                    if (dotLeft != null)
+                                      Positioned(
+                                        left: dotLeft,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? Colors.black54
+                                                  : mc.textPrimary,
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                            ],
+                              );
+                            },
                           ),
-                        );
-                      },
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            UnitConverter.formatTemp(
+                              d.maxTempC.toDouble(),
+                              metricUnits: metricUnits,
+                            ),
+                            textAlign: TextAlign.right,
+                            style: context.mcText.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: mc.textPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    UnitConverter.formatTemp(
-                      d.maxTempC.toDouble(),
-                      metricUnits: metricUnits,
-                    ),
-                    style: context.mcText.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: mc.textPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
         ],
       ),

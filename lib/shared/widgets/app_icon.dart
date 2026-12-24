@@ -25,6 +25,7 @@ enum AppIconName {
   download,
   drop,
   eye,
+  fog,
   gauge,
   info,
   leaf,
@@ -104,6 +105,9 @@ const Map<AppIconName, String> _iconBodies = {
   AppIconName.eye:
       '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>'
       '<circle cx="12" cy="12" r="3"/>',
+  AppIconName.fog:
+      '<path d="M17 13H7a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.4 6.5a3.2 3.2 0 0 1-.4 6.5Z"/>'
+      '<path d="M4 16.5h16M6 20h12"/>',
   AppIconName.gauge:
       '<path d="m12 14 4-4"/>'
       '<path d="M3.34 19a10 10 0 1 1 17.32 0"/>',

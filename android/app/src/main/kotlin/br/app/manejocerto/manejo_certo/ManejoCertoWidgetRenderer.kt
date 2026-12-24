@@ -33,6 +33,8 @@ object ManejoCertoWidgetRenderer {
 
     const val ACTION_CAROUSEL_PREV = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_PREV"
     const val ACTION_CAROUSEL_NEXT = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_NEXT"
+    const val ACTION_CAROUSEL_SET_PAGE = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_SET_PAGE"
+    const val EXTRA_CAROUSEL_TARGET_PAGE = "mc_carousel_target_page"
 
     private const val CAROUSEL_PAGE_COUNT = 4
     private const val REFRESH_URI = "manejocerto://widget/refresh"
@@ -213,10 +215,12 @@ object ManejoCertoWidgetRenderer {
         appWidgetId: Int,
         options: Bundle?,
         widgetData: SharedPreferences,
+        forcedPage: Int? = null,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
-        val page = readCarouselPage(widgetData, appWidgetId)
+        val page = (forcedPage ?: readCarouselPage(widgetData, appWidgetId))
+            .coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
         val views = buildResponsiveRemoteViews(options) { _, heightDp ->
             buildCarouselViews(
                 context = context,
@@ -239,7 +243,25 @@ object ManejoCertoWidgetRenderer {
     ) {
         val current = readCarouselPage(widgetData, appWidgetId)
         val next = ((current + delta) % CAROUSEL_PAGE_COUNT + CAROUSEL_PAGE_COUNT) % CAROUSEL_PAGE_COUNT
-        widgetData.edit().putInt(carouselPageKey(appWidgetId), next).apply()
+        setCarouselPage(
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetId = appWidgetId,
+            widgetData = widgetData,
+            targetPage = next,
+        )
+    }
+
+    fun setCarouselPage(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        widgetData: SharedPreferences,
+        targetPage: Int,
+    ) {
+        val clamped = targetPage.coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
+        // commit() sincrono evita condicao de corrida em launchers Xiaomi/MIUI
+        widgetData.edit().putInt(carouselPageKey(appWidgetId), clamped).commit()
         val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
         updateCarouselSingle(
             context = context,
@@ -247,6 +269,7 @@ object ManejoCertoWidgetRenderer {
             appWidgetId = appWidgetId,
             options = options,
             widgetData = widgetData,
+            forcedPage = clamped,
         )
     }
 
@@ -344,7 +367,7 @@ object ManejoCertoWidgetRenderer {
         views.setInt(
             R.id.widget_root,
             "setBackgroundResource",
-            resolveSceneBackground(snapshot.conditionIcon),
+            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase),
         )
 
         // Cabecalho comum a todos os layouts padrao
@@ -528,7 +551,7 @@ object ManejoCertoWidgetRenderer {
         views.setInt(
             R.id.widget_root,
             "setBackgroundResource",
-            resolveSceneBackground(snapshot.conditionIcon),
+            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase),
         )
         views.setImageViewResource(
             R.id.widget_status_dot,
@@ -629,11 +652,11 @@ object ManejoCertoWidgetRenderer {
         val isReady = snapshot.status == "ready"
         val constrainedHeight = heightDp > 0f
 
-        // Cena dinamica acompanha a pagina: Mercado tem cena propria verde-escura.
+        // Cena dinamica acompanha a pagina + fase solar (OS-2026-02).
         val sceneRes = if (page == 3) {
             R.drawable.widget_scene_market
         } else {
-            resolveSceneBackground(snapshot.conditionIcon)
+            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase)
         }
         views.setInt(R.id.widget_root, "setBackgroundResource", sceneRes)
 
@@ -649,7 +672,7 @@ object ManejoCertoWidgetRenderer {
         )
         views.setTextViewText(R.id.carousel_title, CAROUSEL_TITLES[page])
 
-        // Navegacao ‹ / › com PendingIntent explicito e unico por widget/direcao.
+        // Navegacao ‹ / › com PendingIntent explicito e Uri unico por widget/direcao.
         views.setOnClickPendingIntent(
             R.id.carousel_prev_btn,
             buildCarouselStepIntent(context, appWidgetId, ACTION_CAROUSEL_PREV, requestOffset = 1),
@@ -670,17 +693,23 @@ object ManejoCertoWidgetRenderer {
             views.setViewVisibility(pageIds[i], if (i == page) View.VISIBLE else View.GONE)
         }
 
-        // Indicadores ● ○ ○ ○
-        val dotIds = intArrayOf(
-            R.id.carousel_dot_0,
-            R.id.carousel_dot_1,
-            R.id.carousel_dot_2,
-            R.id.carousel_dot_3,
+        // 4 abas diretas tocaveis na base (Clima | Horas | Manejo | Mercado)
+        val tabIds = intArrayOf(
+            R.id.carousel_tab_0,
+            R.id.carousel_tab_1,
+            R.id.carousel_tab_2,
+            R.id.carousel_tab_3,
         )
-        for (i in dotIds.indices) {
-            views.setImageViewResource(
-                dotIds[i],
-                if (i == page) R.drawable.widget_dot_active else R.drawable.widget_dot_inactive,
+        for (i in tabIds.indices) {
+            views.setInt(
+                tabIds[i],
+                "setBackgroundResource",
+                if (i == page) R.drawable.widget_tab_active else R.drawable.widget_tab_inactive,
+            )
+            views.setTextColor(tabIds[i], if (i == page) COLOR_WHITE else COLOR_SOFT_LIGHT)
+            views.setOnClickPendingIntent(
+                tabIds[i],
+                buildCarouselSetPageIntent(context, appWidgetId, targetPage = i),
             )
         }
 
@@ -784,13 +813,15 @@ object ManejoCertoWidgetRenderer {
             R.id.widget_updated,
             if (page == 3) market.lastUpdatedLabel else snapshot.lastUpdatedLabel,
         )
+        // Deep link contextual vinculado APENAS ao Miolo (carousel_content_frame)
+        // para que toques nas setas ‹/› ou nas 4 abas nunca abram o app por engano.
         val deepLink = if (page == 3) market.deepLinkUri else snapshot.deepLinkUri
         val launchIntent = HomeWidgetLaunchIntent.getActivity(
             context,
             MainActivity::class.java,
             Uri.parse(deepLink),
         )
-        views.setOnClickPendingIntent(R.id.widget_root, launchIntent)
+        views.setOnClickPendingIntent(R.id.carousel_content_frame, launchIntent)
 
         return views
     }
@@ -803,11 +834,32 @@ object ManejoCertoWidgetRenderer {
     ): PendingIntent {
         val intent = Intent(context, ManejoCertoCarouselWidgetProvider::class.java).apply {
             this.action = action
+            // Uri unico impede o Android/MIUI de reutilizar PendingIntent entre widgets
+            data = Uri.parse("manejocerto://carousel/$appWidgetId/step/$requestOffset")
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         }
         return PendingIntent.getBroadcast(
             context,
-            appWidgetId * 10 + requestOffset,
+            appWidgetId * 20 + requestOffset,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildCarouselSetPageIntent(
+        context: Context,
+        appWidgetId: Int,
+        targetPage: Int,
+    ): PendingIntent {
+        val intent = Intent(context, ManejoCertoCarouselWidgetProvider::class.java).apply {
+            action = ACTION_CAROUSEL_SET_PAGE
+            data = Uri.parse("manejocerto://carousel/$appWidgetId/page/$targetPage")
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(EXTRA_CAROUSEL_TARGET_PAGE, targetPage)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            appWidgetId * 20 + 10 + targetPage,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -890,15 +942,32 @@ object ManejoCertoWidgetRenderer {
         }
     }
 
-    private fun resolveSceneBackground(iconKey: String): Int {
+    private fun resolveSceneBackground(iconKey: String, solarPhase: String): Int {
+        val phase = solarPhase.ifBlank {
+            if (iconKey == "moon" || iconKey == "cloudMoon") "night" else "day"
+        }
+        if (iconKey == "storm") {
+            return if (phase == "dawn" || phase == "dusk") {
+                R.drawable.widget_scene_dusk_storm
+            } else {
+                R.drawable.widget_scene_storm
+            }
+        }
+        if (iconKey == "rain") return R.drawable.widget_scene_rain
+        if (iconKey == "fog") return R.drawable.widget_scene_fog
+        if (phase == "night" || iconKey == "moon" || iconKey == "cloudMoon") {
+            return if (iconKey == "moon") {
+                R.drawable.widget_scene_night
+            } else {
+                R.drawable.widget_scene_night_cloud
+            }
+        }
+        if (iconKey == "cloud") return R.drawable.widget_scene_cloudy
+        if (phase == "dawn") return R.drawable.widget_scene_dawn
+        if (phase == "dusk") return R.drawable.widget_scene_dusk
         return when (iconKey) {
             "sun" -> R.drawable.widget_scene_sun
             "cloudSun" -> R.drawable.widget_scene_cloud_sun
-            "cloud" -> R.drawable.widget_scene_cloudy
-            "rain" -> R.drawable.widget_scene_rain
-            "storm" -> R.drawable.widget_scene_storm
-            "moon" -> R.drawable.widget_scene_night
-            "cloudMoon" -> R.drawable.widget_scene_night_cloud
             else -> R.drawable.widget_scene_cloud_sun
         }
     }
@@ -909,6 +978,7 @@ object ManejoCertoWidgetRenderer {
             "moon" -> R.drawable.ic_widget_moon
             "cloudMoon" -> R.drawable.ic_widget_cloud_moon
             "cloud" -> R.drawable.ic_widget_cloud
+            "fog" -> R.drawable.ic_widget_fog
             "rain" -> R.drawable.ic_widget_rain
             "storm" -> R.drawable.ic_widget_storm
             else -> R.drawable.ic_widget_cloud_sun
@@ -961,6 +1031,7 @@ object ManejoCertoWidgetRenderer {
                 locationLabel = json.optString("locationLabel", "Manejo Certo").ifBlank { "Manejo Certo" },
                 conditionText = json.optString("conditionText", "Configure seu local"),
                 conditionIcon = json.optString("conditionIcon", "cloudSun"),
+                solarPhase = json.optString("solarPhase", "day"),
                 tempDisplay = json.optString("tempDisplay", "--").ifBlank { "--" },
                 highLowDisplay = json.optString("highLowDisplay", ""),
                 humidityDisplay = json.optString("humidityDisplay", "--").ifBlank { "--" },
@@ -1075,6 +1146,7 @@ object ManejoCertoWidgetRenderer {
         val locationLabel: String,
         val conditionText: String,
         val conditionIcon: String,
+        val solarPhase: String,
         val tempDisplay: String,
         val highLowDisplay: String,
         val humidityDisplay: String,
@@ -1101,6 +1173,7 @@ object ManejoCertoWidgetRenderer {
                 locationLabel = "Manejo Certo",
                 conditionText = "Configure seu local",
                 conditionIcon = "cloudSun",
+                solarPhase = "day",
                 tempDisplay = "--",
                 highLowDisplay = "",
                 humidityDisplay = "--",

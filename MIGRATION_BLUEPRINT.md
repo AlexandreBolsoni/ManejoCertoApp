@@ -4,9 +4,9 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| Versão deste documento | 2.19.1 — Hotfix de paridade climática Web × App: removido falso positivo de `preStorm`/raios por `CAPE >= 900` em dias nublados de verão, `activeAtmosphereProvider` agora observa `weatherSnapshotsTable.watch()` em tempo real, e o selo Hero acompanha `snapshot.weatherCode` quando não está em modo simulador |
+| Versão deste documento | 2.20 — Refinamento geral de UX, Widgets OS-2026-02 (11 cenas + previews Xiaomi/Android + carrossel com setas amplas e 4 abas diretas), seletor de 7 dias em Irrigação, ícones refinados multi-variável na previsão de 7 dias, vidro limpo no header flutuante + pull-to-refresh sem corte, permissões explicativas em linguagem simples e central de notificações (alertas, tempo e manejo) |
 | Data da auditoria | 24/12/2026 |
-| Estado | **Fidelidade visual v2.15 + animações v2.16 + bússola v2.17 + widgets v2.18 + motor atmosférico `OS-2026-02` v2.19.1 (hotfix paridade nublado × tempestade)**: validado (`flutter analyze` 0 issues, `93/93` testes) |
+| Estado | **v2.20 consolidado e validado (`flutter analyze` 0 issues, `97/97` testes + APK release assinado/ofuscado)** |
 | Fonte original de referência | `ManejoCerto` Web v2.14.2 (commit `e1b41f18374b558999c580b838fc752b2da5a734`, cópia local removida em 23/12/2026 após consolidação 100% Flutter) |
 | Repositório Flutter | Raiz de `ManejoCertoApp/` (Flutter **3.47.1** stable / Dart **3.13.1**) |
 | Idioma do produto e da documentação | Português do Brasil |

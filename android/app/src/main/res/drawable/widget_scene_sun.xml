@@ -1,48 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Cena OS-2026-02: Dia Ensolarado (gradiente celeste vivo + raios solares + halo suave) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#1557B0"
-                android:centerColor="#2876CE"
-                android:endColor="#3D9BE9" />
-            <stroke android:width="1dp" android:color="#40FFFFFF" />
+                android:startColor="#0E4EA8"
+                android:centerColor="#1E74D4"
+                android:endColor="#4BA6F0" />
             <corners android:radius="20dp" />
         </shape>
     </item>
-    <!-- Halo solar quente no canto superior direito -->
-    <item android:top="-42dp" android:right="-26dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="170dp" android:height="170dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="85dp"
-                android:startColor="#99FDE047"
-                android:centerColor="#44F59E0B"
-                android:endColor="#00F59E0B" />
-        </shape>
-    </item>
-    <!-- Disco solar nitido -->
-    <item android:top="10dp" android:right="34dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="44dp" android:height="44dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="22dp"
-                android:startColor="#FFFFFFFF"
-                android:centerColor="#EEFEF08A"
-                android:endColor="#88F59E0B" />
-        </shape>
-    </item>
-    <!-- Scrim sutil inferior para contraste de leitura -->
+    <item android:drawable="@drawable/widget_art_sun_rays" android:gravity="top|end" />
+    <!-- Scrim leve de contraste inferior + borda de vidro -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#14081428"
-                android:centerColor="#38081428"
-                android:endColor="#78081428" />
+                android:startColor="#0D071222"
+                android:centerColor="#2E071222"
+                android:endColor="#73071222" />
+            <stroke android:width="1dp" android:color="#48FFFFFF" />
             <corners android:radius="20dp" />
         </shape>
     </item>

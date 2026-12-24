@@ -76,6 +76,7 @@ class HourlyWeatherSlot {
     required this.windKmh,
     this.weatherCode = 2,
     this.isNight = false,
+    this.cloudCoverPct = 0,
   });
 
   factory HourlyWeatherSlot.fromJson(Map<String, dynamic> json) {
@@ -90,6 +91,7 @@ class HourlyWeatherSlot {
       windKmh: InputSanitizer.parseDouble(json['windKmh']) ?? 0,
       weatherCode: InputSanitizer.parseInt(json['weatherCode']) ?? 2,
       isNight: json['isNight'] == true,
+      cloudCoverPct: (InputSanitizer.parseInt(json['cloudCoverPct']) ?? 0).clamp(0, 100),
     );
   }
 
@@ -103,6 +105,7 @@ class HourlyWeatherSlot {
   final double windKmh;
   final int weatherCode;
   final bool isNight;
+  final int cloudCoverPct;
 
   Map<String, dynamic> toJson() => {
         'isoTime': isoTime,
@@ -115,6 +118,7 @@ class HourlyWeatherSlot {
         'windKmh': windKmh,
         'weatherCode': weatherCode,
         'isNight': isNight,
+        'cloudCoverPct': cloudCoverPct,
       };
 }
 
@@ -131,6 +135,9 @@ class DailyForecastItem {
     required this.rangeStartPct,
     required this.rangeWidthPct,
     this.currentDotPct,
+    this.conditionLabel = '',
+    this.cloudCoverPct = 0,
+    this.windMaxKmh = 0,
   });
 
   factory DailyForecastItem.fromJson(Map<String, dynamic> json) {
@@ -145,6 +152,9 @@ class DailyForecastItem {
       rangeStartPct: InputSanitizer.parseInt(json['rangeStartPct']) ?? 4,
       rangeWidthPct: InputSanitizer.parseInt(json['rangeWidthPct']) ?? 18,
       currentDotPct: InputSanitizer.parseInt(json['currentDotPct']),
+      conditionLabel: (json['conditionLabel'] ?? '').toString(),
+      cloudCoverPct: (InputSanitizer.parseInt(json['cloudCoverPct']) ?? 0).clamp(0, 100),
+      windMaxKmh: InputSanitizer.parseDouble(json['windMaxKmh']) ?? 0,
     );
   }
 
@@ -158,6 +168,9 @@ class DailyForecastItem {
   final int rangeStartPct;
   final int rangeWidthPct;
   final int? currentDotPct;
+  final String conditionLabel;
+  final int cloudCoverPct;
+  final double windMaxKmh;
 
   Map<String, dynamic> toJson() => {
         'dateIso': dateIso,
@@ -170,6 +183,9 @@ class DailyForecastItem {
         'rangeStartPct': rangeStartPct,
         'rangeWidthPct': rangeWidthPct,
         'currentDotPct': currentDotPct,
+        'conditionLabel': conditionLabel,
+        'cloudCoverPct': cloudCoverPct,
+        'windMaxKmh': windMaxKmh,
       };
 }
 

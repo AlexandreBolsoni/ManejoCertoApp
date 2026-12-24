@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router/app_routes.dart';
@@ -142,6 +143,53 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
     final results =
         ref.read(postalGeoRepositoryProvider).searchLocalEntries(query);
     setState(() => _suggestions = results.take(6).toList(growable: false));
+  }
+
+  Future<void> _useCurrentGps() async {
+    final allowed =
+        await PermissionsConsentSheet.explainAndRequestLocation(context, ref);
+    if (!allowed || !mounted) return;
+    setState(() {
+      _busy = true;
+      _statusMessage = 'Buscando sua posição atual no GPS...';
+    });
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      final nearest = ref
+          .read(postalGeoRepositoryProvider)
+          .findNearestLocalEntry(pos.latitude, pos.longitude);
+      setState(() {
+        _busy = false;
+        _pinLat = pos.latitude;
+        _pinLon = pos.longitude;
+        if (nearest != null) {
+          _selected = nearest;
+          _cepCtrl.text = nearest.cep;
+          _searchCtrl.text = '${nearest.city}, ${nearest.stateUf}';
+          if (_propertyCtrl.text.trim().isEmpty) {
+            _propertyCtrl.text = 'Propriedade ${nearest.city}';
+          }
+          _statusMessage =
+              'PIN posicionado via GPS próximo a ${nearest.city}, ${nearest.stateUf}.';
+        } else {
+          _statusMessage =
+              'PIN posicionado no mapa via GPS. Confirme seu município ou CEP abaixo.';
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _statusMessage =
+            'Não foi possível ler o GPS agora. Você pode informar o CEP ou município manualmente.';
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -347,6 +395,14 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                               const AppCardTopline(
                                 label: '1. Localização, CEP e culturas',
                                 leading: AppIcon(AppIconName.location, size: 16),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              AppButton(
+                                label: 'Usar minha localização atual (GPS)',
+                                icon: AppIconName.navigation,
+                                variant: AppButtonVariant.softPill,
+                                expanded: true,
+                                onPressed: _busy ? null : _useCurrentGps,
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               TextField(

@@ -7,6 +7,7 @@ import '../../data/models/market_models.dart';
 import '../../data/models/weather_models.dart';
 import '../agronomy/psychrometrics.dart';
 import '../network/cached_resource.dart';
+import '../theme/theme.dart';
 import '../utils/date_formatters.dart';
 import '../utils/input_sanitizer.dart';
 import '../utils/unit_converter.dart';
@@ -256,9 +257,25 @@ class WidgetMarketSnapshotV1 {
 
 String _sanitizeSharedIconName(String raw) {
   return switch (raw) {
-    'sun' || 'moon' || 'cloudSun' || 'cloudMoon' || 'cloud' || 'rain' || 'storm' =>
+    'sun' ||
+    'moon' ||
+    'cloudSun' ||
+    'cloudMoon' ||
+    'cloud' ||
+    'fog' ||
+    'rain' ||
+    'storm' =>
       raw,
+    'cloudRain' => 'rain',
+    'cloudLightning' => 'storm',
     _ => 'cloudSun',
+  };
+}
+
+String _sanitizeSolarPhase(String raw, {required bool isDay}) {
+  return switch (raw) {
+    'dawn' || 'day' || 'dusk' || 'night' => raw,
+    _ => isDay ? 'day' : 'night',
   };
 }
 
@@ -298,6 +315,7 @@ class WidgetSnapshotV1 {
     this.sprayingWindow = '',
     this.hourlyItems = const [],
     this.weeklyItems = const [],
+    this.solarPhase = 'day',
     this.schemaVersion = currentSchemaVersion,
   });
 
@@ -310,6 +328,7 @@ class WidgetSnapshotV1 {
   final String locationLabel;
   final String conditionText;
   final String conditionIcon;
+  final String solarPhase;
   final String tempDisplay;
   final String highLowDisplay;
   final String humidityDisplay;
@@ -409,6 +428,7 @@ class WidgetSnapshotV1 {
     required bool isOffline,
     String irrigationWindow = '',
     String sprayingWindow = '',
+    String? solarPhase,
     DateTime? fetchedAtUtc,
     DateTime? nowUtc,
   }) {
@@ -502,6 +522,18 @@ class WidgetSnapshotV1 {
       weatherCode: weather.weatherCode,
       isDay: weather.isDay,
     );
+    final parsedWindow = SolarWindow.tryParse(
+      sunrise: weather.sunriseTime,
+      sunset: weather.sunsetTime,
+    );
+    final resolvedClock = SolarClockState.resolve(
+      now: now.toLocal(),
+      window: parsedWindow ?? SolarWindow.fallback,
+    );
+    final resolvedSolarPhase = _sanitizeSolarPhase(
+      solarPhase ?? resolvedClock.phase.name,
+      isDay: weather.isDay,
+    );
 
     final safeCondition = InputSanitizer.sanitizePlainText(
       weather.conditionText,
@@ -580,6 +612,7 @@ class WidgetSnapshotV1 {
       ),
       hourlyItems: hourlyEntries,
       weeklyItems: weeklyEntries,
+      solarPhase: resolvedSolarPhase,
     );
   }
 
@@ -622,6 +655,7 @@ class WidgetSnapshotV1 {
       sprayingWindow: sprayingWindow,
       hourlyItems: hourlyItems,
       weeklyItems: weeklyItems,
+      solarPhase: solarPhase,
     );
   }
 
@@ -633,6 +667,7 @@ class WidgetSnapshotV1 {
         'locationLabel': locationLabel,
         'conditionText': conditionText,
         'conditionIcon': conditionIcon,
+        'solarPhase': solarPhase,
         'tempDisplay': tempDisplay,
         'highLowDisplay': highLowDisplay,
         'humidityDisplay': humidityDisplay,
@@ -723,6 +758,11 @@ class WidgetSnapshotV1 {
         maxLength: 48,
       ),
       conditionIcon: _sanitizeIconName((json['conditionIcon'] ?? '').toString()),
+      solarPhase: _sanitizeSolarPhase(
+        (json['solarPhase'] ?? '').toString(),
+        isDay: (json['conditionIcon'] ?? '') != 'moon' &&
+            (json['conditionIcon'] ?? '') != 'cloudMoon',
+      ),
       tempDisplay: InputSanitizer.sanitizePlainText(
         json['tempDisplay'] ?? '--',
         maxLength: 16,
@@ -896,7 +936,10 @@ class WidgetSnapshotV1 {
         (weatherCode >= 80 && weatherCode <= 82)) {
       return 'rain';
     }
-    if (weatherCode == 3 || weatherCode == 45 || weatherCode == 48) {
+    if (weatherCode == 45 || weatherCode == 48) {
+      return 'fog';
+    }
+    if (weatherCode == 3) {
       return 'cloud';
     }
     if (weatherCode == 1 || weatherCode == 2) {
@@ -908,11 +951,5 @@ class WidgetSnapshotV1 {
     return _sanitizeIconName(rawIcon);
   }
 
-  static String _sanitizeIconName(String raw) {
-    return switch (raw) {
-      'sun' || 'moon' || 'cloudSun' || 'cloudMoon' || 'cloud' || 'rain' || 'storm' =>
-        raw,
-      _ => 'cloudSun',
-    };
-  }
+  static String _sanitizeIconName(String raw) => _sanitizeSharedIconName(raw);
 }

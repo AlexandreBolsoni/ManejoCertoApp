@@ -76,10 +76,13 @@ class AppShadows {
       ];
 
   static List<BoxShadow> floatingNav(bool isDark) => [
+        // BlurStyle.outer evita pintar sombra escura por tras do vidro translucido
+        // (impede borda dupla/fantasma sob BackdropFilter no header e bottom bar).
         BoxShadow(
-          color: isDark ? const Color(0x70000000) : const Color(0x28000000),
-          blurRadius: 32,
-          offset: const Offset(0, 12),
+          color: isDark ? const Color(0x45000000) : const Color(0x1C000000),
+          blurRadius: 18,
+          offset: const Offset(0, 4),
+          blurStyle: BlurStyle.outer,
         ),
       ];
 

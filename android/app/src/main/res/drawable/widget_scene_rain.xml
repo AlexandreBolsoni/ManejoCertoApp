@@ -1,53 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Cena OS-2026-02: Chuva (nuvens carregadas + 3 planos de gotas inclinadas) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#17273D"
-                android:centerColor="#223A57"
-                android:endColor="#2D4A68" />
-            <stroke android:width="1dp" android:color="#3360A5FA" />
+                android:startColor="#172A44"
+                android:centerColor="#244061"
+                android:endColor="#31577E" />
             <corners android:radius="20dp" />
         </shape>
     </item>
-    <!-- Teto escuro de nuvens carregadas -->
-    <item android:top="-16dp" android:left="-20dp" android:gravity="top|start">
-        <shape android:shape="oval">
-            <size android:width="220dp" android:height="76dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#5594A3B8"
-                android:endColor="#220F172A" />
-        </shape>
-    </item>
-    <item android:top="-12dp" android:right="-24dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="190dp" android:height="72dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#5564748B"
-                android:endColor="#220F172A" />
-        </shape>
-    </item>
-    <!-- Brilho azulado de chuva/cortina d'agua -->
-    <item android:bottom="-24dp" android:left="10dp" android:right="10dp" android:gravity="bottom">
-        <shape android:shape="oval">
-            <size android:width="240dp" android:height="100dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="120dp"
-                android:startColor="#3338BDF8"
-                android:endColor="#0038BDF8" />
-        </shape>
-    </item>
+    <item android:drawable="@drawable/widget_art_clouds_soft" android:gravity="top|fill_horizontal" />
+    <item android:drawable="@drawable/widget_art_rain_streaks" android:gravity="fill" />
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#260A1222"
-                android:centerColor="#4C0A1222"
-                android:endColor="#8C0A1222" />
+                android:startColor="#1806101E"
+                android:centerColor="#3A06101E"
+                android:endColor="#8506101E" />
+            <stroke android:width="1dp" android:color="#407DD3FC" />
             <corners android:radius="20dp" />
         </shape>
     </item>

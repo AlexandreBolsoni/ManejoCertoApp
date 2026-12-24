@@ -273,6 +273,39 @@ class IrrigationPeriodEvaluation {
 }
 
 @immutable
+class EvaluatedIrrigationDay {
+  const EvaluatedIrrigationDay({
+    required this.dayOffset,
+    required this.dayLabel,
+    required this.bestWindowRange,
+    required this.startHour,
+    required this.endHour,
+    required this.status,
+    required this.statusLabel,
+    required this.headline,
+    required this.plainReason,
+    required this.waterDemandMmDay,
+    required this.rainMm,
+    required this.rainProbPct,
+    this.rainNotice,
+  });
+
+  final int dayOffset;
+  final String dayLabel;
+  final String bestWindowRange;
+  final double startHour;
+  final double endHour;
+  final AdvisoryTemporalStatus status;
+  final String statusLabel;
+  final String headline;
+  final String plainReason;
+  final double waterDemandMmDay;
+  final double rainMm;
+  final int rainProbPct;
+  final String? rainNotice;
+}
+
+@immutable
 class IrrigationEvaluation {
   const IrrigationEvaluation({
     required this.score,
@@ -288,6 +321,7 @@ class IrrigationEvaluation {
     required this.bestEndHourToday,
     required this.bestTimeTomorrow,
     required this.periods,
+    this.days = const [],
     this.rainNotice,
     this.tomorrowRainNotice,
   });
@@ -307,6 +341,7 @@ class IrrigationEvaluation {
   final String? rainNotice;
   final String? tomorrowRainNotice;
   final List<IrrigationPeriodEvaluation> periods;
+  final List<EvaluatedIrrigationDay> days;
 }
 
 @immutable

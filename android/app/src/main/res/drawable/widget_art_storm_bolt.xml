@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Cumulonimbus carregado -->
+    <path
+        android:fillColor="#44475569"
+        android:pathData="M-12,44 C26,8 92,6 142,26 C188,2 262,8 332,40 L332,58 L-12,58 Z" />
+    <!-- Halo externo do raio ramificado (canto superior direito, fora do texto principal) -->
+    <path
+        android:pathData="M254,18 L244,44 L256,48 L242,84 L252,88 L236,122 M244,44 L232,62 M242,84 L260,100"
+        android:strokeWidth="5.5"
+        android:strokeColor="#3893C5FD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Nucleo brilhante do raio -->
+    <path
+        android:pathData="M254,18 L244,44 L256,48 L242,84 L252,88 L236,122 M244,44 L232,62 M242,84 L260,100"
+        android:strokeWidth="1.7"
+        android:strokeColor="#D8FEF08A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Chuva inclinada de tempestade -->
+    <path
+        android:pathData="M34,54 l-9,30 M92,66 l-9,30 M152,50 l-9,30 M204,70 l-9,30 M292,58 l-9,30 M64,110 l-9,28 M174,108 l-9,28 M276,112 l-9,28"
+        android:strokeWidth="1.5"
+        android:strokeColor="#62BAE6FD"
+        android:strokeLineCap="round" />
+</vector>

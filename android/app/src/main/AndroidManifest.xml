@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <application
         android:label="Manejo Certo"
         android:name="${applicationName}"
@@ -97,6 +99,7 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_PREV" />
                 <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_NEXT" />
+                <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_SET_PAGE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

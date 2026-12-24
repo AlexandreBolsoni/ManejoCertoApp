@@ -2,6 +2,8 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_market_description"
     android:initialLayout="@layout/widget_market_4x2"
+    android:previewImage="@drawable/widget_preview_market"
+    android:previewLayout="@layout/widget_market_4x2"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="180dp"

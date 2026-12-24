@@ -1,7 +1,6 @@
 package br.app.manejocerto.manejo_certo
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -43,7 +42,8 @@ class ManejoCertoCarouselWidgetProvider : HomeWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_PREV ||
-            action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_NEXT
+            action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_NEXT ||
+            action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_SET_PAGE
         ) {
             val appWidgetId = intent.getIntExtra(
                 AppWidgetManager.EXTRA_APPWIDGET_ID,
@@ -51,16 +51,27 @@ class ManejoCertoCarouselWidgetProvider : HomeWidgetProvider() {
             )
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 val manager = AppWidgetManager.getInstance(context)
-                val validIds = manager.getAppWidgetIds(
-                    ComponentName(context, ManejoCertoCarouselWidgetProvider::class.java),
-                )
-                if (validIds.contains(appWidgetId)) {
-                    val delta = if (action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_NEXT) 1 else -1
+                val prefs = HomeWidgetPlugin.getData(context)
+                if (action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_SET_PAGE) {
+                    val targetPage = intent.getIntExtra(
+                        ManejoCertoWidgetRenderer.EXTRA_CAROUSEL_TARGET_PAGE,
+                        0,
+                    )
+                    ManejoCertoWidgetRenderer.setCarouselPage(
+                        context = context,
+                        appWidgetManager = manager,
+                        appWidgetId = appWidgetId,
+                        widgetData = prefs,
+                        targetPage = targetPage,
+                    )
+                } else {
+                    val delta =
+                        if (action == ManejoCertoWidgetRenderer.ACTION_CAROUSEL_NEXT) 1 else -1
                     ManejoCertoWidgetRenderer.stepCarouselPage(
                         context = context,
                         appWidgetManager = manager,
                         appWidgetId = appWidgetId,
-                        widgetData = HomeWidgetPlugin.getData(context),
+                        widgetData = prefs,
                         delta = delta,
                     )
                 }

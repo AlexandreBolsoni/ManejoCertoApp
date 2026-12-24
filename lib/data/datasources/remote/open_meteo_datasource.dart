@@ -42,9 +42,9 @@ class OpenMeteoDataSource {
 
     final url =
         'https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude'
-        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,is_day,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
-        '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,visibility,cape'
-        '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration'
+        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,is_day,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover'
+        '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,visibility,cape,cloud_cover'
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max'
         '&timezone=America%2FSao_Paulo&forecast_days=7';
 
     final res = await _client.getJsonWithRetry(

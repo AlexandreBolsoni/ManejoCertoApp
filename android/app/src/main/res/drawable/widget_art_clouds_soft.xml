@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Silhuetas organicas suaves de nuvens em 2 profundidades (sem ovais duros) -->
+    <path
+        android:fillColor="#30E2E8F0"
+        android:pathData="M-10,54 C14,24 58,20 92,38 C118,16 168,18 194,42 C222,30 264,34 282,58 L-10,58 Z" />
+    <path
+        android:fillColor="#40F8FAFC"
+        android:pathData="M118,46 C140,18 186,12 218,30 C244,12 292,16 330,44 L330,66 L118,66 Z" />
+    <path
+        android:fillColor="#22CBD5E1"
+        android:pathData="M-15,92 C22,68 78,66 116,84 C148,70 194,74 226,96 L-15,96 Z" />
+</vector>

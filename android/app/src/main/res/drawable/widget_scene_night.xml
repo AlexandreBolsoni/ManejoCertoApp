@@ -1,55 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Cena OS-2026-02: Noite Limpa (azul meia-noite + estrelas + lua crescente luminosa) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#060D20"
-                android:centerColor="#0E1D3D"
-                android:endColor="#19305C" />
-            <stroke android:width="1dp" android:color="#337DD3FC" />
+                android:startColor="#060D1E"
+                android:centerColor="#0E1D3B"
+                android:endColor="#192E56" />
             <corners android:radius="20dp" />
         </shape>
     </item>
-    <!-- Halo lunar discreto -->
-    <item android:top="-26dp" android:right="-14dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="136dp" android:height="136dp" />
+    <item android:drawable="@drawable/widget_art_night_stars" android:gravity="top|fill_horizontal" />
+    <item>
+        <shape android:shape="rectangle">
             <gradient
-                android:type="radial"
-                android:gradientRadius="68dp"
-                android:startColor="#50BAD6FC"
-                android:centerColor="#2078A4E2"
-                android:endColor="#0078A4E2" />
-        </shape>
-    </item>
-    <item android:top="12dp" android:right="36dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="24dp" android:height="24dp" />
-            <gradient
-                android:type="radial"
-                android:gradientRadius="12dp"
-                android:startColor="#EEF8FAFC"
-                android:endColor="#88CBD5E1" />
-        </shape>
-    </item>
-    <!-- Pontos de estrelas discretos -->
-    <item android:top="18dp" android:left="48dp" android:gravity="top|start">
-        <shape android:shape="oval">
-            <size android:width="2.5dp" android:height="2.5dp" />
-            <solid android:color="#CCF1F5F9" />
-        </shape>
-    </item>
-    <item android:top="34dp" android:left="116dp" android:gravity="top|start">
-        <shape android:shape="oval">
-            <size android:width="2dp" android:height="2dp" />
-            <solid android:color="#99F1F5F9" />
-        </shape>
-    </item>
-    <item android:top="16dp" android:right="108dp" android:gravity="top|end">
-        <shape android:shape="oval">
-            <size android:width="2dp" android:height="2dp" />
-            <solid android:color="#BBF1F5F9" />
+                android:angle="270"
+                android:startColor="#0F050B18"
+                android:centerColor="#2E050B18"
+                android:endColor="#78050B18" />
+            <stroke android:width="1dp" android:color="#3D93C5FD" />
+            <corners android:radius="20dp" />
         </shape>
     </item>
 </layer-list>
