@@ -12,6 +12,8 @@ import '../core/network/network.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/theme/theme.dart';
 import '../data/data_providers.dart';
+import '../features/auth/presentation/auth_controller.dart';
+import '../shared/widgets/brand_logo.dart';
 import 'router/app_router.dart';
 
 /// Aplicacao raiz do Manejo Certo.
@@ -100,6 +102,7 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
 
     final router = ref.watch(appRouterProvider);
     final themeState = ref.watch(themeControllerProvider);
+    final authState = ref.watch(authSessionProvider);
     final isDark = themeState.resolvedBrightness == Brightness.dark;
 
     final overlayStyle = SystemUiOverlayStyle(
@@ -127,6 +130,25 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: themeState.themeMode,
+        builder: (context, child) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              ?child,
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                child: authState.isLoading
+                    ? AppLoadingScreen(
+                        key: const ValueKey('app-boot-loading'),
+                        solarPhase: themeState.solarClock.phase,
+                      )
+                    : const SizedBox.shrink(key: ValueKey('app-boot-ready')),
+              ),
+            ],
+          );
+        },
         routerConfig: router,
       ),
     );

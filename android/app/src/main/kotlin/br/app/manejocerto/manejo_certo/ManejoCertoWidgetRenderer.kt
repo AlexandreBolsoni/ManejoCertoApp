@@ -364,10 +364,10 @@ object ManejoCertoWidgetRenderer {
         val constrainedHeight = heightDp > 0f
 
         // Cena climatica dinamica
-        views.setInt(
-            R.id.widget_root,
-            "setBackgroundResource",
-            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase),
+        // Fundo atmosferico real (quadro estatico identico ao motor OS-2026-02 do app)
+        views.setImageViewResource(
+            R.id.widget_bg_image,
+            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase),
         )
 
         // Cabecalho comum a todos os layouts padrao
@@ -548,10 +548,10 @@ object ManejoCertoWidgetRenderer {
         val isReady = snapshot.status == "ready"
         val showRain = heightDp <= 0f || heightDp >= 112f
 
-        views.setInt(
-            R.id.widget_root,
-            "setBackgroundResource",
-            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase),
+        // Fundo atmosferico real (quadro estatico identico ao motor OS-2026-02 do app)
+        views.setImageViewResource(
+            R.id.widget_bg_image,
+            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase),
         )
         views.setImageViewResource(
             R.id.widget_status_dot,
@@ -652,13 +652,13 @@ object ManejoCertoWidgetRenderer {
         val isReady = snapshot.status == "ready"
         val constrainedHeight = heightDp > 0f
 
-        // Cena dinamica acompanha a pagina + fase solar (OS-2026-02).
-        val sceneRes = if (page == 3) {
+        // Fundo real identico ao app (OS-2026-02) nas paginas 0..2 e cena Mercado na pag. 3.
+        val backdropRes = if (page == 3) {
             R.drawable.widget_scene_market
         } else {
-            resolveSceneBackground(snapshot.conditionIcon, snapshot.solarPhase)
+            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase)
         }
-        views.setInt(R.id.widget_root, "setBackgroundResource", sceneRes)
+        views.setImageViewResource(R.id.widget_bg_image, backdropRes)
 
         views.setImageViewResource(
             R.id.widget_status_dot,
@@ -672,16 +672,6 @@ object ManejoCertoWidgetRenderer {
         )
         views.setTextViewText(R.id.carousel_title, CAROUSEL_TITLES[page])
 
-        // Navegacao ‹ / › com PendingIntent explicito e Uri unico por widget/direcao.
-        views.setOnClickPendingIntent(
-            R.id.carousel_prev_btn,
-            buildCarouselStepIntent(context, appWidgetId, ACTION_CAROUSEL_PREV, requestOffset = 1),
-        )
-        views.setOnClickPendingIntent(
-            R.id.carousel_next_btn,
-            buildCarouselStepIntent(context, appWidgetId, ACTION_CAROUSEL_NEXT, requestOffset = 2),
-        )
-
         // Visibilidade das 4 paginas
         val pageIds = intArrayOf(
             R.id.page_weather,
@@ -693,7 +683,7 @@ object ManejoCertoWidgetRenderer {
             views.setViewVisibility(pageIds[i], if (i == page) View.VISIBLE else View.GONE)
         }
 
-        // 4 abas diretas tocaveis na base (Clima | Horas | Manejo | Mercado)
+        // 4 abas amplas (40dp) de toque direto na base (Clima | Horas | Manejo | Mercado)
         val tabIds = intArrayOf(
             R.id.carousel_tab_0,
             R.id.carousel_tab_1,
@@ -813,37 +803,18 @@ object ManejoCertoWidgetRenderer {
             R.id.widget_updated,
             if (page == 3) market.lastUpdatedLabel else snapshot.lastUpdatedLabel,
         )
-        // Deep link contextual vinculado APENAS ao Miolo (carousel_content_frame)
-        // para que toques nas setas ‹/› ou nas 4 abas nunca abram o app por engano.
+        // Deep link contextual vinculado APENAS ao cabecalho ("Abrir ↗" e titulo)
+        // para que toques nas 4 abas (40dp) ou proximos a elas NUNCA abram o app por engano.
         val deepLink = if (page == 3) market.deepLinkUri else snapshot.deepLinkUri
         val launchIntent = HomeWidgetLaunchIntent.getActivity(
             context,
             MainActivity::class.java,
             Uri.parse(deepLink),
         )
-        views.setOnClickPendingIntent(R.id.carousel_content_frame, launchIntent)
+        views.setOnClickPendingIntent(R.id.carousel_open_btn, launchIntent)
+        views.setOnClickPendingIntent(R.id.carousel_header_open, launchIntent)
 
         return views
-    }
-
-    private fun buildCarouselStepIntent(
-        context: Context,
-        appWidgetId: Int,
-        action: String,
-        requestOffset: Int,
-    ): PendingIntent {
-        val intent = Intent(context, ManejoCertoCarouselWidgetProvider::class.java).apply {
-            this.action = action
-            // Uri unico impede o Android/MIUI de reutilizar PendingIntent entre widgets
-            data = Uri.parse("manejocerto://carousel/$appWidgetId/step/$requestOffset")
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            appWidgetId * 20 + requestOffset,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 
     private fun buildCarouselSetPageIntent(
@@ -853,6 +824,9 @@ object ManejoCertoWidgetRenderer {
     ): PendingIntent {
         val intent = Intent(context, ManejoCertoCarouselWidgetProvider::class.java).apply {
             action = ACTION_CAROUSEL_SET_PAGE
+            // FLAG_RECEIVER_FOREGROUND garante resposta instantanea em Xiaomi MIUI/HyperOS
+            // mesmo com o aplicativo fechado em segundo plano.
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             data = Uri.parse("manejocerto://carousel/$appWidgetId/page/$targetPage")
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             putExtra(EXTRA_CAROUSEL_TARGET_PAGE, targetPage)
@@ -942,33 +916,35 @@ object ManejoCertoWidgetRenderer {
         }
     }
 
-    private fun resolveSceneBackground(iconKey: String, solarPhase: String): Int {
+    /// Resolve o quadro estatico REAL capturado do motor atmosferico OS-2026-02
+    /// (`WeatherSkyBackground`), garantindo fundo visual identico ao aplicativo.
+    private fun resolveAtmosphereBackdrop(iconKey: String, solarPhase: String): Int {
         val phase = solarPhase.ifBlank {
             if (iconKey == "moon" || iconKey == "cloudMoon") "night" else "day"
         }
         if (iconKey == "storm") {
             return if (phase == "dawn" || phase == "dusk") {
-                R.drawable.widget_scene_dusk_storm
+                R.drawable.widget_bg_atmo_dusk_storm
             } else {
-                R.drawable.widget_scene_storm
+                R.drawable.widget_bg_atmo_storm
             }
         }
-        if (iconKey == "rain") return R.drawable.widget_scene_rain
-        if (iconKey == "fog") return R.drawable.widget_scene_fog
+        if (iconKey == "rain") return R.drawable.widget_bg_atmo_rain
+        if (iconKey == "fog") return R.drawable.widget_bg_atmo_fog
         if (phase == "night" || iconKey == "moon" || iconKey == "cloudMoon") {
             return if (iconKey == "moon") {
-                R.drawable.widget_scene_night
+                R.drawable.widget_bg_atmo_night
             } else {
-                R.drawable.widget_scene_night_cloud
+                R.drawable.widget_bg_atmo_night_cloud
             }
         }
-        if (iconKey == "cloud") return R.drawable.widget_scene_cloudy
-        if (phase == "dawn") return R.drawable.widget_scene_dawn
-        if (phase == "dusk") return R.drawable.widget_scene_dusk
+        if (iconKey == "cloud") return R.drawable.widget_bg_atmo_cloudy
+        if (phase == "dawn") return R.drawable.widget_bg_atmo_dawn
+        if (phase == "dusk") return R.drawable.widget_bg_atmo_dusk
         return when (iconKey) {
-            "sun" -> R.drawable.widget_scene_sun
-            "cloudSun" -> R.drawable.widget_scene_cloud_sun
-            else -> R.drawable.widget_scene_cloud_sun
+            "sun" -> R.drawable.widget_bg_atmo_sun
+            "cloudSun" -> R.drawable.widget_bg_atmo_cloud_sun
+            else -> R.drawable.widget_bg_atmo_cloud_sun
         }
     }
 

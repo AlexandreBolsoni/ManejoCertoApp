@@ -4,9 +4,9 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| Versão deste documento | 2.20 — Refinamento geral de UX, Widgets OS-2026-02 (11 cenas + previews Xiaomi/Android + carrossel com setas amplas e 4 abas diretas), seletor de 7 dias em Irrigação, ícones refinados multi-variável na previsão de 7 dias, vidro limpo no header flutuante + pull-to-refresh sem corte, permissões explicativas em linguagem simples e central de notificações (alertas, tempo e manejo) |
+| Versão deste documento | 2.21 — Widgets com fundos reais capturados do motor `OS-2026-02` (`centerCrop` sem distorção), Carrossel reconstruído com 4 abas amplas de `40dp` + `FLAG_RECEIVER_FOREGROUND` + botão `Abrir ↗` isolado (zero aberturas acidentais), e tela de loading animada solar (`AppLoadingScreen` + `AppWeatherLoadingCard`) |
 | Data da auditoria | 24/12/2026 |
-| Estado | **v2.20 consolidado e validado (`flutter analyze` 0 issues, `97/97` testes + APK release assinado/ofuscado)** |
+| Estado | **v2.21 consolidado e validado (`flutter analyze` 0 issues, `98/98` testes + APK release assinado/ofuscado)** |
 | Fonte original de referência | `ManejoCerto` Web v2.14.2 (commit `e1b41f18374b558999c580b838fc752b2da5a734`, cópia local removida em 23/12/2026 após consolidação 100% Flutter) |
 | Repositório Flutter | Raiz de `ManejoCertoApp/` (Flutter **3.47.1** stable / Dart **3.13.1**) |
 | Idioma do produto e da documentação | Português do Brasil |

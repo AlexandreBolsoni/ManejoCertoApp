@@ -30,41 +30,46 @@ void main() {
       outDir.createSync(recursive: true);
     }
 
+    final bgCloudSun = await _loadBgImage('android/app/src/main/res/drawable-nodpi/widget_bg_atmo_cloud_sun.png');
+    final bgSun = await _loadBgImage('android/app/src/main/res/drawable-nodpi/widget_bg_atmo_sun.png');
+    final bgDusk = await _loadBgImage('android/app/src/main/res/drawable-nodpi/widget_bg_atmo_dusk.png');
+    final bgRain = await _loadBgImage('android/app/src/main/res/drawable-nodpi/widget_bg_atmo_rain.png');
+
     await _savePng(
       File('${outDir.path}/widget_preview_compact.png'),
       360,
       360,
-      _paintCompact2x2,
+      (c, s) => _paintCompact2x2(c, s, bgCloudSun),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_expanded.png'),
       640,
       300,
-      _paintExpanded4x2,
+      (c, s) => _paintExpanded4x2(c, s, bgSun),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_wide.png'),
       760,
       300,
-      _paintWide5x2,
+      (c, s) => _paintWide5x2(c, s, bgDusk),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_large.png'),
       640,
       460,
-      _paintLarge4x3,
+      (c, s) => _paintLarge4x3(c, s, bgCloudSun),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_carousel.png'),
       640,
-      320,
-      _paintCarousel4x2,
+      340,
+      (c, s) => _paintCarousel4x2(c, s, bgCloudSun),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_hourly.png'),
       640,
       280,
-      _paintHourly4x2,
+      (c, s) => _paintHourly4x2(c, s, bgRain),
     );
     await _savePng(
       File('${outDir.path}/widget_preview_market.png'),
@@ -72,7 +77,46 @@ void main() {
       280,
       _paintMarket4x2,
     );
+
+    bgCloudSun.dispose();
+    bgSun.dispose();
+    bgDusk.dispose();
+    bgRain.dispose();
   });
+}
+
+Future<ui.Image> _loadBgImage(String path) async {
+  final bytes = await File(path).readAsBytes();
+  final codec = await ui.instantiateImageCodec(bytes);
+  final frame = await codec.getNextFrame();
+  return frame.image;
+}
+
+void _drawRealAtmoBase(Canvas c, Size s, ui.Image bg) {
+  final rrect = RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(36));
+  c.save();
+  c.clipRRect(rrect);
+
+  final srcRatio = bg.width / bg.height;
+  final dstRatio = s.width / s.height;
+  Rect src;
+  if (srcRatio > dstRatio) {
+    final cropW = bg.height * dstRatio;
+    src = Rect.fromLTWH((bg.width - cropW) / 2, 0, cropW, bg.height.toDouble());
+  } else {
+    final cropH = bg.width / dstRatio;
+    src = Rect.fromLTWH(0, (bg.height - cropH) / 2, bg.width.toDouble(), cropH);
+  }
+  c.drawImageRect(bg, src, Offset.zero & s, Paint()..filterQuality = FilterQuality.high);
+  c.restore();
+
+  c.drawRRect(
+    rrect.deflate(1),
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = Colors.white.withValues(alpha: 0.30),
+  );
 }
 
 Future<void> _savePng(
@@ -253,13 +297,8 @@ void _drawCloudSunGlyph(Canvas c, Offset center, double r) {
   c.drawPath(path, Paint()..color = const Color(0xFFF8FAFC));
 }
 
-void _paintCompact2x2(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF164B8A), Color(0xFF2B6EB5), Color(0xFF5796D1)],
-    sun: true,
-  );
+void _paintCompact2x2(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(34, 38), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Vitória, ES', const Offset(50, 26), size: 22, weight: FontWeight.w700);
   _drawCloudSunGlyph(c, const Offset(62, 146), 34);
@@ -269,13 +308,8 @@ void _paintCompact2x2(Canvas c, Size s) {
   _drawText(c, 'Atual. 12:30', const Offset(28, 304), size: 17, color: const Color(0xFFCBD5E1));
 }
 
-void _paintExpanded4x2(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF0E4EA8), Color(0xFF1E74D4), Color(0xFF4BA6F0)],
-    sun: true,
-  );
+void _paintExpanded4x2(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(34, 36), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Vitória, ES', const Offset(50, 23), size: 23, weight: FontWeight.w700);
   _drawGlassTile(c, const Rect.fromLTWH(470, 18, 138, 34), radius: 17, fill: const Color(0x4522C55E));
@@ -283,7 +317,7 @@ void _paintExpanded4x2(Canvas c, Size s) {
 
   _drawCloudSunGlyph(c, const Offset(64, 134), 34);
   _drawText(c, '26°C', const Offset(112, 92), size: 52, weight: FontWeight.w800);
-  _drawText(c, 'Sol entre nuvens', const Offset(114, 152), size: 18, color: const Color(0xFFE2E8F0));
+  _drawText(c, 'Céu limpo', const Offset(114, 152), size: 18, color: const Color(0xFFE2E8F0));
   _drawText(c, '20° / 30°', const Offset(114, 178), size: 18, weight: FontWeight.w700);
 
   _drawGlassTile(c, const Rect.fromLTWH(316, 78, 142, 62), radius: 16);
@@ -305,13 +339,8 @@ void _paintExpanded4x2(Canvas c, Size s) {
   _drawText(c, 'Boa janela de pulverização · Atual. 12:30', const Offset(28, 250), size: 18, weight: FontWeight.w700, color: const Color(0xFF4ADE80));
 }
 
-void _paintWide5x2(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF2A2B66), Color(0xFFA1475B), Color(0xFFE67E45)],
-    sun: true,
-  );
+void _paintWide5x2(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(34, 36), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Fazenda Boa Esperança · Vitória, ES', const Offset(50, 23), size: 22, weight: FontWeight.w700);
   _drawCloudSunGlyph(c, const Offset(66, 134), 34);
@@ -329,13 +358,8 @@ void _paintWide5x2(Canvas c, Size s) {
   _drawText(c, 'Irrigação 05h30–08h · Pulverização 06h–09h', const Offset(28, 248), size: 18, weight: FontWeight.w700, color: const Color(0xFF4ADE80));
 }
 
-void _paintLarge4x3(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF164B8A), Color(0xFF2B6EB5), Color(0xFF5796D1)],
-    sun: true,
-  );
+void _paintLarge4x3(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(34, 34), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Vitória, ES', const Offset(50, 22), size: 22, weight: FontWeight.w700);
   _drawCloudSunGlyph(c, const Offset(66, 114), 34);
@@ -344,7 +368,6 @@ void _paintLarge4x3(Canvas c, Size s) {
   _drawText(c, '20° / 30°', const Offset(500, 86), size: 20, weight: FontWeight.w700);
   _drawText(c, 'Atual. 12:30', const Offset(486, 118), size: 16, color: const Color(0xFFCBD5E1));
 
-  // Weekly strip
   _drawGlassTile(c, const Rect.fromLTWH(24, 180, 592, 102), radius: 20);
   const days = ['Hoje', 'Sex.', 'Sáb.', 'Dom.', 'Seg.'];
   const rains = ['15%', '40%', '70%', '25%', '10%'];
@@ -356,7 +379,6 @@ void _paintLarge4x3(Canvas c, Size s) {
     _drawText(c, temps[i], Offset(x, 248), size: 16, color: const Color(0xFFE2E8F0), maxWidth: 100, align: TextAlign.center);
   }
 
-  // Management cards
   _drawGlassTile(c, const Rect.fromLTWH(24, 300, 288, 92), radius: 20);
   _drawText(c, 'IRRIGAÇÃO', const Offset(42, 314), size: 15, weight: FontWeight.w800, color: const Color(0xFF7DD3FC));
   _drawText(c, 'Hoje · 05h30–08h', const Offset(42, 344), size: 21, weight: FontWeight.w800);
@@ -368,22 +390,15 @@ void _paintLarge4x3(Canvas c, Size s) {
   _drawText(c, 'Boa janela de pulverização (Delta-T 4,6 °C)', const Offset(28, 412), size: 18, weight: FontWeight.w700, color: const Color(0xFF4ADE80));
 }
 
-void _paintCarousel4x2(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF164B8A), Color(0xFF2B6EB5), Color(0xFF5796D1)],
-    sun: true,
-  );
+void _paintCarousel4x2(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(32, 34), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Clima e Semana', const Offset(48, 20), size: 22, weight: FontWeight.w700);
   _drawText(c, 'Atual. 12:30', const Offset(48, 46), size: 14, color: const Color(0xFFCBD5E1));
 
-  // Large ‹ › buttons
-  _drawGlassTile(c, const Rect.fromLTWH(490, 18, 56, 42), radius: 18, fill: const Color(0x550A1424), border: const Color(0x70FFFFFF));
-  _drawText(c, '‹', const Offset(490, 21), size: 30, weight: FontWeight.w800, maxWidth: 56, align: TextAlign.center);
-  _drawGlassTile(c, const Rect.fromLTWH(556, 18, 56, 42), radius: 18, fill: const Color(0x550A1424), border: const Color(0x70FFFFFF));
-  _drawText(c, '›', const Offset(556, 21), size: 30, weight: FontWeight.w800, maxWidth: 56, align: TextAlign.center);
+  // Dedicated "Abrir ↗" pill in top-right (isolated from bottom tabs!)
+  _drawGlassTile(c, const Rect.fromLTWH(496, 18, 118, 42), radius: 18, fill: const Color(0x550A1424), border: const Color(0x70FFFFFF));
+  _drawText(c, 'Abrir ↗', const Offset(496, 28), size: 18, weight: FontWeight.w800, maxWidth: 118, align: TextAlign.center);
 
   _drawCloudSunGlyph(c, const Offset(60, 118), 30);
   _drawText(c, '26°C', const Offset(104, 86), size: 42, weight: FontWeight.w800);
@@ -391,7 +406,6 @@ void _paintCarousel4x2(Canvas c, Size s) {
   _drawText(c, '20° / 30°', const Offset(500, 92), size: 19, weight: FontWeight.w700);
   _drawText(c, '0 mm', const Offset(536, 120), size: 17, weight: FontWeight.w700, color: const Color(0xFF7DD3FC));
 
-  // Weekly mini strip
   _drawGlassTile(c, const Rect.fromLTWH(24, 166, 592, 74), radius: 18);
   const days = ['Hoje', 'Sex.', 'Sáb.', 'Dom.', 'Seg.'];
   const rains = ['15%', '40%', '70%', '25%', '10%'];
@@ -403,48 +417,32 @@ void _paintCarousel4x2(Canvas c, Size s) {
     _drawText(c, temps[i], Offset(x, 216), size: 14, color: const Color(0xFFE2E8F0), maxWidth: 100, align: TextAlign.center);
   }
 
-  // 4 direct tappable tabs
+  // 4 huge 40dp direct tappable tabs (separated by dead-zone buffer)
   const tabs = ['Clima', 'Horas', 'Manejo', 'Mercado'];
   for (var i = 0; i < 4; i++) {
     final x = 24.0 + i * 150.0;
     _drawGlassTile(
       c,
-      Rect.fromLTWH(x, 254, 142, 44),
-      radius: 18,
-      fill: i == 0 ? const Color(0xD922C55E) : const Color(0x470A1424),
-      border: i == 0 ? const Color(0x99FFFFFF) : const Color(0x38FFFFFF),
+      Rect.fromLTWH(x, 258, 142, 60),
+      radius: 20,
+      fill: i == 0 ? const Color(0xE622C55E) : const Color(0x660A1424),
+      border: i == 0 ? const Color(0x99FFFFFF) : const Color(0x45FFFFFF),
     );
     _drawText(
       c,
       tabs[i],
-      Offset(x, 265),
-      size: 17,
-      weight: FontWeight.w700,
-      color: i == 0 ? Colors.white : const Color(0xFFE2E8F0),
+      Offset(x, 276),
+      size: 19,
+      weight: FontWeight.w800,
+      color: i == 0 ? Colors.white : const Color(0xFFF1F5F9),
       maxWidth: 142,
       align: TextAlign.center,
     );
   }
 }
 
-void _paintHourly4x2(Canvas c, Size s) {
-  _drawSceneBase(
-    c,
-    s,
-    skyColors: const [Color(0xFF172A44), Color(0xFF244061), Color(0xFF31577E)],
-    clouds: true,
-  );
-  // Subtle rain streaks
-  final rainPaint = Paint()
-    ..color = const Color(0x40BAE6FD)
-    ..strokeWidth = 2.5
-    ..strokeCap = StrokeCap.round;
-  for (var i = 0; i < 12; i++) {
-    final x = 40.0 + i * 52.0;
-    final y = 30.0 + (i % 3) * 28.0;
-    c.drawLine(Offset(x, y), Offset(x - 10, y + 36), rainPaint);
-  }
-
+void _paintHourly4x2(Canvas c, Size s, ui.Image bg) {
+  _drawRealAtmoBase(c, s, bg);
   c.drawCircle(const Offset(32, 34), 7, Paint()..color = const Color(0xFF22C55E));
   _drawText(c, 'Vitória, ES · Horas', const Offset(48, 21), size: 22, weight: FontWeight.w700);
   _drawText(c, 'Atual. 12:30', const Offset(490, 24), size: 16, color: const Color(0xFFCBD5E1));

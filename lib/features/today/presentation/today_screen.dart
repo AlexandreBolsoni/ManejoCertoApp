@@ -247,9 +247,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                         : () => context.push('${AppRoutes.login}?mode=register'),
                   )
                 else if (snapAsync!.isLoading && snapshot == null) ...[
-                  const AppSkeletonBox(height: 162),
-                  const SizedBox(height: AppSpacing.sm),
-                  const AppSkeletonBox(height: 162),
+                  AppWeatherLoadingCard(
+                    locationLabel: '${activeLoc.city}, ${activeLoc.stateUf}',
+                  ),
                 ] else if (snapshot == null) ...[
                   AppCard(
                     child: Column(

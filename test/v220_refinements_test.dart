@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:manejo_certo/core/agronomy/crop_decision_engine.dart';
@@ -6,9 +7,11 @@ import 'package:manejo_certo/core/agronomy/crop_models.dart';
 import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
 import 'package:manejo_certo/core/notifications/push_notification_service.dart';
+import 'package:manejo_certo/core/theme/theme.dart';
 import 'package:manejo_certo/data/models/account_models.dart';
 import 'package:manejo_certo/data/models/weather_models.dart';
 import 'package:manejo_certo/data/repositories/weather_repository.dart';
+import 'package:manejo_certo/shared/widgets/brand_logo.dart';
 
 IntegratedWeatherSnapshot _buildTestSnapshot({
   int weatherCode = 2,
@@ -287,6 +290,32 @@ void main() {
       expect(roundTrip.notificationCategories.weatherChanges, isTrue);
       expect(roundTrip.notificationCategories.managementWindows, isFalse);
       expect(roundTrip.notificationCategories.dailySummary, isTrue);
+    });
+
+    testWidgets('AppLoadingScreen e AppWeatherLoadingCard renderizam sem overflow', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: AppLoadingScreen(solarPhase: SolarPhase.dusk),
+          ),
+        ),
+      );
+      expect(find.text('Carregando ManejoCerto...'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: const MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: Scaffold(
+              body: AppWeatherLoadingCard(locationLabel: 'Vitória, ES'),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Sincronizando Vitória, ES'), findsOneWidget);
     });
   });
 }
