@@ -1,0 +1,14 @@
+{
+  "name": "manejocerto-push-emitter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Emissor server-side externo (FCM HTTP v1) fora de Cloud Functions/Cloud Run (Q5 x Q7).",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "scripts": {
+    "emit:dry": "node emit-alert-push.mjs --dry-run",
+    "emit": "node emit-alert-push.mjs"
+  }
+}

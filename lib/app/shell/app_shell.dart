@@ -1,0 +1,1038 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/network/network.dart';
+import '../../core/responsive/responsive.dart';
+import '../../core/theme/theme.dart';
+import '../../data/data_providers.dart';
+import '../../data/local/database_providers.dart';
+import '../../data/models/weather_models.dart';
+import '../../data/repositories/device_preferences_repository.dart';
+import '../../features/auth/presentation/auth_controller.dart';
+import '../../shared/widgets/widgets.dart';
+import '../router/app_routes.dart';
+
+class _ShellDestination {
+  const _ShellDestination({
+    required this.label,
+    required this.icon,
+    required this.branchIndex,
+  });
+
+  final String label;
+  final AppIconName icon;
+  final int branchIndex;
+}
+
+const _primaryDestinations = [
+  _ShellDestination(label: 'Hoje', icon: AppIconName.sun, branchIndex: 0),
+  _ShellDestination(label: 'Radar', icon: AppIconName.map, branchIndex: 1),
+  _ShellDestination(label: 'Locais', icon: AppIconName.location, branchIndex: 2),
+  _ShellDestination(label: 'Mercado', icon: AppIconName.chart, branchIndex: 3),
+  _ShellDestination(label: 'Mais', icon: AppIconName.more, branchIndex: 4),
+];
+
+/// Conta alertas oficiais nao expirados atualmente salvos no SQLite local.
+final activeAlertBadgeCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final nowUtc = DateTime.now().toUtc();
+  return db.select(db.officialAlertsTable).watch().map((rows) {
+    return rows.where((row) {
+      final endsAt = row.endsAtUtc;
+      return endsAt == null || !endsAt.isBefore(nowUtc);
+    }).length;
+  });
+});
+
+/// Observa o snapshot climatico mais recente do cache local para alimentar o
+/// motor atmosferico completo (`weatherAtmosphere.ts` — doc 09 §5) e manter
+/// a janela solar real (`sunriseTime`/`sunsetTime`) sincronizada no tema.
+final activeAtmosphereProvider = StreamProvider<WeatherAtmosphereState>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final auth = ref.watch(authSessionProvider);
+  final solarClock = ref.watch(themeControllerProvider).solarClock;
+  final accountId = auth.user?.uid;
+  if (accountId == null || accountId.isEmpty) {
+    return Stream.value(WeatherAtmosphereState.fallback(solarClock: solarClock));
+  }
+  return ref
+      .watch(locationsRepositoryProvider)
+      .watchLocations(accountId)
+      .asyncMap((locs) async {
+    if (locs.isEmpty) {
+      return WeatherAtmosphereState.fallback(solarClock: solarClock);
+    }
+    final active = locs.firstWhere((l) => l.isActive, orElse: () => locs.first);
+    final rows = await db.select(db.weatherSnapshotsTable).get();
+    final match = rows.where((r) => r.locationId == active.id).firstOrNull;
+    if (match == null) {
+      return WeatherAtmosphereState.fallback(solarClock: solarClock);
+    }
+    try {
+      final decoded = jsonDecode(match.payloadJson);
+      if (decoded is Map<String, dynamic>) {
+        final snap = IntegratedWeatherSnapshot.fromJson(decoded);
+        final parsedWindow = SolarWindow.tryParse(
+          sunrise: snap.sunriseTime,
+          sunset: snap.sunsetTime,
+        );
+        if (parsedWindow != null) {
+          unawaited(
+            Future.microtask(() {
+              if (!ref.mounted) return;
+              unawaited(
+                ref.read(themeControllerProvider.notifier).updateSolarWindow(
+                      parsedWindow,
+                    ),
+              );
+            }),
+          );
+        }
+        return WeatherAtmosphereState.resolve(
+          solarClock: SolarClockState.resolve(
+            window: parsedWindow ?? solarClock.window,
+          ),
+          weatherCode: snap.weatherCode,
+          lightningWmoCode: snap.lightningRisk.wmoCode,
+          lightningActiveNow: snap.lightningRisk.activeNow,
+          lightningUpcomingSoon: snap.lightningRisk.upcomingSoon,
+          capeJkg: snap.lightningRisk.capeJkg,
+          currentRainMmH: snap.lightningRisk.currentRainMmH,
+          conditionIcon: snap.conditionIcon,
+          conditionText: snap.conditionText,
+          windSpeedKmh: snap.windSpeedKmh,
+        );
+      }
+    } catch (_) {
+      // Fallback seguro quando o JSON local ainda nao esta completo.
+    }
+    return WeatherAtmosphereState.fallback(solarClock: solarClock);
+  });
+});
+
+/// Alias de compatibilidade mantendo a condicao climatica derivada da atmosfera.
+final activeSkyConditionProvider = Provider<SkyWeatherCondition>((ref) {
+  return ref.watch(activeAtmosphereProvider).value?.condition ??
+      SkyWeatherCondition.partlyCloudy;
+});
+
+/// Shell adaptativo fiel as capturas oficiais e a Biblia Visual (`08-sistema-visual...`):
+/// - `< 600 dp` (celular): top bar com badge de alertas + pill inferior com aba
+///   ativa verde cheia (`#22C55E`) + botao flutuante verde `Choveu?`;
+/// - `600 - 1199 dp` (tablet retrato/paisagem): `NavigationRail` lateral;
+/// - `>= 1200 dp` (tablet grande/desktop): sidebar estendida de `248 dp`.
+class AppShell extends ConsumerWidget {
+  const AppShell({
+    super.key,
+    required this.navigationShell,
+  });
+
+  final StatefulNavigationShell navigationShell;
+
+  void _selectBranch(int index) {
+    navigationShell.goBranch(
+      index,
+      initialLocation: index == navigationShell.currentIndex,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeState = ref.watch(themeControllerProvider);
+    final network = ref.watch(networkQualityProvider);
+    final pendingCount = ref.watch(pendingOutboxCountProvider).value ?? 0;
+    final lastSyncAt = ref.watch(lastWeatherSyncAtProvider).value;
+    final alertCount = ref.watch(activeAlertBadgeCountProvider).value ?? 0;
+    final previewScenario = ref.watch(atmospherePreviewProvider);
+    final liveAtmosphere = ref.watch(activeAtmosphereProvider).value ??
+        WeatherAtmosphereState.fallback(solarClock: themeState.solarClock);
+    final atmosphere = previewScenario == AtmospherePreviewScenario.real
+        ? liveAtmosphere
+        : WeatherAtmosphereState.forScenario(
+            scenario: previewScenario,
+            realClock: themeState.solarClock,
+          );
+    final skyCondition = atmosphere.condition;
+    final authState = ref.watch(authSessionProvider);
+    final isDark = themeState.resolvedBrightness == Brightness.dark;
+    final glassPalette = SolarGlassPalette.resolve(
+      phase: atmosphere.solarPhase,
+      condition: skyCondition,
+      isDark: isDark,
+    );
+    final atmoAccessibility = ref.watch(atmosphereAccessibilityProvider);
+    final tierConfig = AtmosphereQualityTierConfig.resolve(
+      network: network,
+      disableAnimations: MediaQuery.disableAnimationsOf(context),
+      comfortMode: atmoAccessibility.comfortMode,
+    );
+    final currentPath = GoRouterState.of(context).uri.path;
+    final isAuthenticated = authState.isAuthenticated;
+    final accountLabel = isAuthenticated
+        ? (authState.user!.name
+            .trim()
+            .split(RegExp(r'\s+'))
+            .firstWhere((part) => part.isNotEmpty, orElse: () => 'Minha conta'))
+        : 'Entrar na conta';
+
+    return ResponsiveBuilder(
+      builder: (context, info) {
+        final showRainFab = currentPath != AppRoutes.locationSetup;
+
+        final topInset = MediaQuery.paddingOf(context).top;
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
+        final showNetworkStrip = !network.isOnline ||
+            pendingCount > 0 ||
+            network.isDataSaverActive;
+
+        final contentArea = SolarAtmosphereScope(
+          palette: glassPalette,
+          phase: atmosphere.solarPhase,
+          condition: skyCondition,
+          child: WeatherSkyBackground(
+            condition: skyCondition,
+            solarPhase: atmosphere.solarPhase,
+            atmosphere: atmosphere,
+            tierConfig: tierConfig,
+            solarWindow: themeState.solarClock.window,
+            dataSaverActive: network.isDataSaverActive,
+            accessibility: atmoAccessibility,
+            onActiveTierChanged: (tier) =>
+                ref.read(activeAtmosphereTierProvider.notifier).report(tier),
+            child: info.isCompact
+                ? Stack(
+                    children: [
+                      Positioned.fill(child: navigationShell),
+                      Positioned(
+                        top: topInset + 8,
+                        left: 12,
+                        right: 12,
+                        child: _CompactTopBar(
+                          currentPath: currentPath,
+                          alertCount: alertCount,
+                          isAuthenticated: isAuthenticated,
+                          onTapAlerts: () => context.go(AppRoutes.alerts),
+                          onTapAccount: () => isAuthenticated
+                              ? context.go(AppRoutes.account)
+                              : context.push(AppRoutes.login),
+                        ),
+                      ),
+                      if (showNetworkStrip)
+                        Positioned(
+                          top: topInset + 64,
+                          left: info.horizontalPadding,
+                          right: info.horizontalPadding,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: NetworkStatusStrip(
+                              network: network,
+                              pendingWritesCount: pendingCount,
+                              lastSyncAt: lastSyncAt,
+                              showAlwaysLastSync: false,
+                              onTapDataSaver: () =>
+                                  context.go(AppRoutes.preferences),
+                            ),
+                          ),
+                        ),
+                      if (showRainFab)
+                        Positioned(
+                          right: 16,
+                          bottom: 84 + bottomInset,
+                          child: _RainReportFab(
+                            onPressed: () => RainFeedbackSheet.show(context),
+                          ),
+                        ),
+                      Positioned(
+                        left: 12,
+                        right: 12,
+                        bottom: 10 + bottomInset,
+                        child: _FloatingBottomNav(
+                          currentIndex: navigationShell.currentIndex,
+                          onSelect: _selectBranch,
+                        ),
+                      ),
+                    ],
+                  )
+                : SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        if (showNetworkStrip)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              info.horizontalPadding,
+                              12,
+                              info.horizontalPadding,
+                              4,
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: NetworkStatusStrip(
+                                network: network,
+                                pendingWritesCount: pendingCount,
+                                lastSyncAt: lastSyncAt,
+                                showAlwaysLastSync: false,
+                                onTapDataSaver: () =>
+                                    context.go(AppRoutes.preferences),
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: navigationShell,
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        );
+
+        if (info.isCompact) {
+          return Scaffold(
+            backgroundColor: context.mcColors.bgPage,
+            body: contentArea,
+          );
+        }
+
+        if (info.sizeClass.usesExtendedSidebar) {
+          return Scaffold(
+            backgroundColor: context.mcColors.bgPage,
+            floatingActionButton: showRainFab
+                ? _RainReportFab(
+                    onPressed: () => RainFeedbackSheet.show(context),
+                  )
+                : null,
+            body: Row(
+              children: [
+                _ExtendedSidebar(
+                  currentIndex: navigationShell.currentIndex,
+                  currentPath: currentPath,
+                  alertCount: alertCount,
+                  accountLabel: accountLabel,
+                  onSelectBranch: _selectBranch,
+                  onNavigatePath: (path) => context.go(path),
+                  onTapAccount: () => isAuthenticated
+                      ? context.go(AppRoutes.account)
+                      : context.push(AppRoutes.login),
+                ),
+                Expanded(child: contentArea),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: context.mcColors.bgPage,
+          floatingActionButton: showRainFab
+              ? _RainReportFab(
+                  onPressed: () => RainFeedbackSheet.show(context),
+                )
+              : null,
+          body: Row(
+            children: [
+              _TabletNavigationRail(
+                currentIndex: navigationShell.currentIndex,
+                currentPath: currentPath,
+                alertCount: alertCount,
+                onSelectBranch: _selectBranch,
+                onTapAlerts: () => context.go(AppRoutes.alerts),
+                onTapSources: () => context.go(AppRoutes.sources),
+              ),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: context.mcColors.divider,
+              ),
+              Expanded(child: contentArea),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RainReportFab extends StatelessWidget {
+  const _RainReportFab({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Material(
+      color: mc.brandPrimary,
+      elevation: 6,
+      shadowColor: mc.brandPrimary.withValues(alpha: 0.35),
+      borderRadius: AppRadii.pillBorder,
+      child: InkWell(
+        borderRadius: AppRadii.pillBorder,
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIcon(AppIconName.cloudRain, size: 17, color: mc.onBrand),
+              const SizedBox(width: 7),
+              Text(
+                'Choveu?',
+                style: context.mcText.labelLarge?.copyWith(
+                  color: mc.onBrand,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactTopBar extends StatelessWidget {
+  const _CompactTopBar({
+    required this.currentPath,
+    required this.alertCount,
+    required this.isAuthenticated,
+    required this.onTapAlerts,
+    required this.onTapAccount,
+  });
+
+  final String currentPath;
+  final int alertCount;
+  final bool isAuthenticated;
+  final VoidCallback onTapAlerts;
+  final VoidCallback onTapAccount;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final isDark = context.isDarkMode;
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+    final alertsActive = currentPath == AppRoutes.alerts;
+    final accountActive = currentPath == AppRoutes.account;
+    final pillBg = (glass?.mobileNavBg ??
+            (isDark ? const Color(0xFF0A0F18) : Colors.white))
+        .withValues(alpha: isDark ? 0.54 : 0.66);
+    final pillBorder = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.black.withValues(alpha: 0.08);
+
+    // Cabecalho 100% flutuante (sem faixa retangular): apenas a pilula da logo
+    // e os botoes de acao flutuam sobre o conteudo rolavel com blur suave.
+    return Row(
+      children: [
+        Flexible(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: AppRadii.pillBorder,
+              boxShadow: AppShadows.floatingNav(isDark),
+            ),
+            child: ClipRRect(
+              borderRadius: AppRadii.pillBorder,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 46),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: AppRadii.pillBorder,
+                    border: Border.all(color: pillBorder),
+                  ),
+                  child: const BrandLogo(height: 22),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const Spacer(),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.pillBorder,
+            boxShadow: AppShadows.floatingNav(isDark),
+          ),
+          child: ClipRRect(
+            borderRadius: AppRadii.pillBorder,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: AppRadii.pillBorder,
+                  border: Border.all(color: pillBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _AlertBellButton(
+                      count: alertCount,
+                      active: alertsActive,
+                      onPressed: onTapAlerts,
+                    ),
+                    const SizedBox(width: 4),
+                    _TopIconButton(
+                      icon: AppIconName.user,
+                      tooltip: isAuthenticated ? 'Minha conta' : 'Entrar',
+                      active: accountActive,
+                      borderColor: mc.borderSubtle,
+                      onPressed: onTapAccount,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AlertBellButton extends StatelessWidget {
+  const _AlertBellButton({
+    required this.count,
+    required this.active,
+    required this.onPressed,
+  });
+
+  final int count;
+  final bool active;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final hasAlerts = count > 0;
+
+    return Semantics(
+      button: true,
+      label: hasAlerts ? 'Alertas, $count ativo(s)' : 'Alertas',
+      child: Material(
+        color: active
+            ? mc.brandPrimary
+            : (hasAlerts ? mc.alertIconBg : mc.bgCard),
+        borderRadius: AppRadii.pillBorder,
+        child: InkWell(
+          borderRadius: AppRadii.pillBorder,
+          onTap: onPressed,
+          child: Container(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: 40,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: hasAlerts ? 10 : 12,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: AppRadii.pillBorder,
+              border: Border.all(
+                color: active
+                    ? mc.brandPrimary
+                    : (hasAlerts ? mc.alertWarningBorder : mc.borderSubtle),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(
+                  AppIconName.bell,
+                  size: 18,
+                  color: active
+                      ? mc.onBrand
+                      : (hasAlerts ? mc.alertWarningText : mc.textPrimary),
+                ),
+                if (hasAlerts) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.statusOfflineDot,
+                      borderRadius: AppRadii.pillBorder,
+                    ),
+                    child: Text(
+                      count > 99 ? '99+' : '$count',
+                      style: context.mcText.labelSmall?.copyWith(
+                        color: const Color(0xFF1A1200),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopIconButton extends StatelessWidget {
+  const _TopIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onPressed,
+    this.borderColor,
+  });
+
+  final AppIconName icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onPressed;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      constraints: const BoxConstraints(
+        minWidth: AppSpacing.minTouchTarget,
+        minHeight: AppSpacing.minTouchTarget,
+      ),
+      style: IconButton.styleFrom(
+        backgroundColor: active ? mc.brandSoftBg : mc.bgCard,
+        side: BorderSide(
+          color: active ? mc.borderHighlight : (borderColor ?? mc.borderSubtle),
+        ),
+        shape: const CircleBorder(),
+      ),
+      icon: AppIcon(
+        icon,
+        size: 19,
+        color: active ? mc.brandSoftText : mc.textPrimary,
+      ),
+    );
+  }
+}
+
+class _FloatingBottomNav extends StatelessWidget {
+  const _FloatingBottomNav({
+    required this.currentIndex,
+    required this.onSelect,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.isDarkMode;
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+    final baseTint = glass?.mobileNavBg ??
+        (isDark ? const Color(0xFF0A0F18) : Colors.white);
+    // Pilula flutuante translucida com desfoque suave (unico BackdropFilter
+    // fora de ListView -> mantem 60 FPS e deixa o conteudo passar atras).
+    final frostedFill = baseTint.withValues(alpha: isDark ? 0.56 : 0.64);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.black.withValues(alpha: 0.08);
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 66),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: AppRadii.pillBorder,
+          boxShadow: AppShadows.floatingNav(isDark),
+        ),
+        child: ClipRRect(
+          borderRadius: AppRadii.pillBorder,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+              decoration: BoxDecoration(
+                color: frostedFill,
+                borderRadius: AppRadii.pillBorder,
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                children: [
+                  for (final item in _primaryDestinations)
+                    Expanded(
+                      child: _BottomNavItem(
+                        destination: item,
+                        selected: item.branchIndex == currentIndex,
+                        onTap: () => onSelect(item.branchIndex),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavItem extends StatelessWidget {
+  const _BottomNavItem({
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _ShellDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    // Exact visual match to Screenshots #1-10: vibrant solid emerald pill on active tab!
+    final bg = selected ? mc.brandPrimary : Colors.transparent;
+    final fg = selected ? mc.onBrand : mc.textSecondary;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: destination.label,
+      child: InkWell(
+        borderRadius: AppRadii.pillBorder,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppDurations.fast,
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: AppRadii.pillBorder,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AppIcon(destination.icon, size: 19, color: fg),
+              const SizedBox(height: 2),
+              Text(
+                destination.label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: context.mcText.labelSmall?.copyWith(
+                  color: fg,
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabletNavigationRail extends StatelessWidget {
+  const _TabletNavigationRail({
+    required this.currentIndex,
+    required this.currentPath,
+    required this.alertCount,
+    required this.onSelectBranch,
+    required this.onTapAlerts,
+    required this.onTapSources,
+  });
+
+  final int currentIndex;
+  final String currentPath;
+  final int alertCount;
+  final ValueChanged<int> onSelectBranch;
+  final VoidCallback onTapAlerts;
+  final VoidCallback onTapSources;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+    final sidebarColor = glass?.sidebarBg ?? mc.bgSidebar;
+
+    return Container(
+      width: AppSpacing.railWidth,
+      color: sidebarColor,
+      child: SafeArea(
+        right: false,
+        child: Column(
+          children: [
+            const SizedBox(height: 16),
+            Tooltip(
+              message: 'Manejo Certo',
+              child: SvgPicture.asset(
+                'assets/images/app_icon.svg',
+                width: 34,
+                height: 34,
+                semanticsLabel: 'Manejo Certo',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: IntrinsicHeight(
+                        child: NavigationRail(
+                          backgroundColor: Colors.transparent,
+                          minWidth: AppSpacing.railWidth,
+                          selectedIndex: currentIndex,
+                          onDestinationSelected: onSelectBranch,
+                          labelType: NavigationRailLabelType.all,
+                          indicatorColor: mc.brandPrimary,
+                          selectedLabelTextStyle:
+                              context.mcText.labelSmall?.copyWith(
+                            color: mc.brandSoftText,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          unselectedLabelTextStyle:
+                              context.mcText.labelSmall?.copyWith(
+                            color: mc.textMuted,
+                          ),
+                          destinations: [
+                            for (final item in _primaryDestinations)
+                              NavigationRailDestination(
+                                icon: AppIcon(
+                                  item.icon,
+                                  size: 20,
+                                  color: mc.textMuted,
+                                ),
+                                selectedIcon: AppIcon(
+                                  item.icon,
+                                  size: 20,
+                                  color: mc.onBrand,
+                                ),
+                                label: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Column(
+                children: [
+                  _AlertBellButton(
+                    count: alertCount,
+                    active: currentPath == AppRoutes.alerts,
+                    onPressed: onTapAlerts,
+                  ),
+                  const SizedBox(height: 8),
+                  _TopIconButton(
+                    icon: AppIconName.shield,
+                    tooltip: 'Bases e Fontes',
+                    active: currentPath == AppRoutes.sources,
+                    onPressed: onTapSources,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExtendedSidebar extends StatelessWidget {
+  const _ExtendedSidebar({
+    required this.currentIndex,
+    required this.currentPath,
+    required this.alertCount,
+    required this.accountLabel,
+    required this.onSelectBranch,
+    required this.onNavigatePath,
+    required this.onTapAccount,
+  });
+
+  final int currentIndex;
+  final String currentPath;
+  final int alertCount;
+  final String accountLabel;
+  final ValueChanged<int> onSelectBranch;
+  final ValueChanged<String> onNavigatePath;
+  final VoidCallback onTapAccount;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+
+    return Container(
+      width: AppSpacing.sidebarWidth,
+      decoration: BoxDecoration(
+        color: glass?.sidebarBg ?? mc.bgSidebar,
+        border: Border(right: BorderSide(color: glass?.cardBorder ?? mc.divider)),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 22, 20, 18),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: BrandLogo(height: 28),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  Text(
+                    'PAINEL OPERACIONAL',
+                    style: context.mcText.labelSmall?.copyWith(
+                      color: mc.textMuted,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final item in _primaryDestinations.take(4))
+                    _SidebarTile(
+                      icon: item.icon,
+                      label: item.label,
+                      selected: currentIndex == item.branchIndex,
+                      onTap: () => onSelectBranch(item.branchIndex),
+                    ),
+                  _SidebarTile(
+                    icon: AppIconName.bell,
+                    label: alertCount > 0 ? 'Alertas ($alertCount)' : 'Alertas',
+                    selected: currentPath == AppRoutes.alerts,
+                    onTap: () => onNavigatePath(AppRoutes.alerts),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'SISTEMA',
+                    style: context.mcText.labelSmall?.copyWith(
+                      color: mc.textMuted,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _SidebarTile(
+                    icon: AppIconName.shield,
+                    label: 'Bases e Fontes',
+                    selected: currentPath == AppRoutes.sources,
+                    onTap: () => onNavigatePath(AppRoutes.sources),
+                  ),
+                  _SidebarTile(
+                    icon: AppIconName.sliders,
+                    label: 'Preferências',
+                    selected: currentPath == AppRoutes.preferences,
+                    onTap: () => onNavigatePath(AppRoutes.preferences),
+                  ),
+                  _SidebarTile(
+                    icon: AppIconName.user,
+                    label: 'Conta',
+                    selected: currentPath == AppRoutes.account ||
+                        currentPath == AppRoutes.more,
+                    onTap: () => onNavigatePath(AppRoutes.account),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: mc.sidebarFooterBg,
+                border: Border(top: BorderSide(color: mc.divider)),
+              ),
+              child: AppButton(
+                label: accountLabel,
+                icon: AppIconName.user,
+                variant: AppButtonVariant.quiet,
+                expanded: true,
+                onPressed: onTapAccount,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarTile extends StatelessWidget {
+  const _SidebarTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppIconName icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final fg = selected ? mc.onBrand : mc.textSecondary;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? mc.brandPrimary : Colors.transparent,
+        borderRadius: AppRadii.mdBorder,
+        child: InkWell(
+          borderRadius: AppRadii.mdBorder,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  AppIcon(icon, size: 19, color: fg),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: context.mcText.titleSmall?.copyWith(
+                        color: fg,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

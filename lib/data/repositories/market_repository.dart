@@ -1,0 +1,422 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/config/cache_policies.dart';
+import '../../core/network/cached_resource.dart';
+import '../../core/utils/result.dart';
+import '../datasources/local/ceasa_reference_db.dart';
+import '../datasources/remote/market_remote_datasource.dart';
+import '../local/app_database.dart';
+import '../models/market_models.dart';
+
+/// Repositorio offline-first de Mercado Agricola v2.15.0:
+/// - AwesomeAPI ao vivo (USD/EUR + 15 dias)
+/// - CEPEA/ESALQ + AgroDoc + Painel Commodities via rotas Vercel (`/api/market-*`)
+/// - Espelho diario CEASA-ES (`/data/ceasa-es-latest.json`)
+/// Sem marcar referencias locais como `isLiveApi: true`.
+class MarketRepository {
+  MarketRepository({
+    required this._db,
+    required this._remote,
+    required this._isOnline,
+    required this._isDataSaverActive,
+  });
+
+  static const String _cacheRowId = 'market_live_overview_v3';
+  static const double _kgPerTonOverSaca = 1000.0 / 60.0; // 16.6667
+
+  final AppDatabase _db;
+  final MarketRemoteDataSource _remote;
+  final bool Function() _isOnline;
+  final bool Function() _isDataSaverActive;
+
+  final NumberFormat _brl2 = NumberFormat.currency(
+    locale: 'pt_BR',
+    symbol: r'R$',
+    decimalDigits: 2,
+  );
+  final NumberFormat _brl0 = NumberFormat.currency(
+    locale: 'pt_BR',
+    symbol: r'R$',
+    decimalDigits: 0,
+  );
+
+  Future<CachedResource<MarketOverviewModel>> getOverview({
+    bool forceRefresh = false,
+    DateTime? nowUtc,
+  }) async {
+    final now = nowUtc ?? DateTime.now().toUtc();
+    final ttl = CachePolicies.effectiveMarketTtl(
+      dataSaver: _isDataSaverActive(),
+    );
+
+    final cached = await _readCachedPayload();
+    final isFresh = cached != null && now.difference(cached.syncedAtUtc) < ttl;
+
+    if (!forceRefresh && isFresh) {
+      return CachedResource(
+        data: buildOverview(cached),
+        origin: DataOrigin.cache,
+        fetchedAtUtc: cached.syncedAtUtc,
+        validUntilUtc: cached.syncedAtUtc.add(ttl),
+      );
+    }
+
+    if (!_isOnline()) {
+      return CachedResource(
+        data: buildOverview(cached),
+        origin: cached != null ? DataOrigin.staleCache : DataOrigin.localReference,
+        fetchedAtUtc: cached?.syncedAtUtc,
+        validUntilUtc: cached?.syncedAtUtc.add(ttl),
+      );
+    }
+
+    final res = await _remote.fetchMarketPayload(previous: cached);
+    if (res is Success<LiveMarketCachePayload>) {
+      await _saveCachedPayload(res.value);
+      await _db.syncStateDao.recordSuccess(
+        accountId: 'public',
+        aggregateKey: 'market',
+        atUtc: res.value.syncedAtUtc,
+      );
+      return CachedResource(
+        data: buildOverview(res.value),
+        origin: DataOrigin.live,
+        fetchedAtUtc: res.value.syncedAtUtc,
+        validUntilUtc: res.value.syncedAtUtc.add(ttl),
+      );
+    }
+
+    final failure = (res as Failure<LiveMarketCachePayload>).error;
+    return CachedResource(
+      data: buildOverview(cached),
+      origin: cached != null ? DataOrigin.staleCache : DataOrigin.localReference,
+      fetchedAtUtc: cached?.syncedAtUtc,
+      validUntilUtc: cached?.syncedAtUtc.add(ttl),
+      lastError: failure,
+    );
+  }
+
+  MarketOverviewModel buildOverview(LiveMarketCachePayload? payload) {
+    const ref = CeasaReferenceDb.referenceSeries;
+    const labels = CeasaReferenceDb.fallbackDayLabels;
+    final usdRef = ref['usd']!;
+    final eurRef = ref['eur']!;
+
+    final isLiveFx = payload?.usd != null && payload!.usd!.bid > 0;
+    final usdBid = isLiveFx ? payload.usd!.bid : usdRef.last;
+    final usdPct = isLiveFx ? payload.usd!.pctChange : 0.0;
+    final eurBid = (payload?.eur != null && payload!.eur!.bid > 0)
+        ? payload.eur!.bid
+        : eurRef.last;
+    final eurPct = payload?.eur?.pctChange ?? 0.0;
+
+    String fmtPct(double? pct) {
+      if (pct == null) return 'Sem variação diária';
+      final rounded = (pct * 100).round() / 100;
+      final sign = rounded > 0 ? '+' : '';
+      return '$sign${rounded.toStringAsFixed(2).replaceAll('.', ',')}%';
+    }
+
+    String trendFromPct(double? pct) {
+      if (pct == null) return 'flat';
+      if (pct > 0) return 'up';
+      if (pct < 0) return 'down';
+      return 'flat';
+    }
+
+    String fmtUsd(double val) =>
+        'US\$ ${NumberFormat('#,##0', 'pt_BR').format(val.round())}';
+
+    List<MarketChartPoint> pts(List<double> values, String Function(double) fmt) {
+      return [
+        for (var i = 0; i < values.length; i++)
+          MarketChartPoint(
+            label: i < labels.length ? labels[i] : 'D${i + 1}',
+            value: values[i],
+            formattedValue: fmt(values[i]),
+          ),
+      ];
+    }
+
+    final usd = payload?.usd;
+    final eur = payload?.eur;
+    final currencies = [
+      MarketQuoteModel(
+        id: 'fx-usd',
+        group: MarketGroupKind.currency,
+        name: 'Dólar (USD)',
+        badge: isLiveFx ? 'Moeda · Ao vivo' : 'Moeda · Referência',
+        region: 'Estados Unidos (USD)',
+        unit: '1 USD em BRL',
+        price: _brl2.format(usdBid),
+        rawValue: usdBid,
+        secondaryValueLabel: usd != null
+            ? 'Mín. ${_brl2.format(usd.low)} · Máx. ${_brl2.format(usd.high)}'
+            : 'Valor de referência local (offline)',
+        variationLabel: isLiveFx ? fmtPct(usdPct) : 'Sem leitura ao vivo',
+        trend: trendFromPct(usdPct),
+        plainMeaning:
+            'Câmbio comercial usado para exportação e compra de insumos importados.',
+        sourceLabel: isLiveFx ? 'Ao vivo · AwesomeAPI (15 dias)' : 'Referência local offline',
+        isLiveApi: isLiveFx,
+        series: (usd != null && usd.history7d.length >= 2)
+            ? usd.history7d
+            : pts(usdRef, _brl2.format),
+      ),
+      MarketQuoteModel(
+        id: 'fx-eur',
+        group: MarketGroupKind.currency,
+        name: 'Euro (EUR)',
+        badge: eur != null ? 'Moeda · Ao vivo' : 'Moeda · Referência',
+        region: 'União Europeia (EUR)',
+        unit: '1 EUR em BRL',
+        price: _brl2.format(eurBid),
+        rawValue: eurBid,
+        secondaryValueLabel: eur != null
+            ? 'Mín. ${_brl2.format(eur.low)} · Máx. ${_brl2.format(eur.high)}'
+            : 'Valor de referência local (offline)',
+        variationLabel: eur != null ? fmtPct(eurPct) : 'Sem leitura ao vivo',
+        trend: trendFromPct(eurPct),
+        plainMeaning:
+            'Referência para exportadores de café, frutas e gengibre para a Europa.',
+        sourceLabel: eur != null
+            ? 'Ao vivo · AwesomeAPI (15 dias)'
+            : 'Referência local offline',
+        isLiveApi: eur != null,
+        series: (eur != null && eur.history7d.length >= 2)
+            ? eur.history7d
+            : pts(eurRef, _brl2.format),
+      ),
+    ];
+
+    // Zero frozen commodity prices masquerading as live (v2.15.0 §4):
+    // When live API data is absent, show explicit "Sem cotação atual" and isLiveApi: false.
+    MarketQuoteModel buildLiveOrEmpty({
+      required String id,
+      required String name,
+      required String region,
+      required String unit,
+      required String meaning,
+      required RawCommoditySeries? liveSeries,
+      double? legacyScalar,
+      String defaultSource = 'CEPEA/ESALQ (CC BY-NC 4.0)',
+      bool formatWhole = false,
+      double? Function(double value)? secondaryTonFactor,
+    }) {
+      final fmt = formatWhole ? _brl0.format : _brl2.format;
+      final val = liveSeries?.value ?? legacyScalar;
+      if (val == null || val <= 0) {
+        return MarketQuoteModel(
+          id: id,
+          group: MarketGroupKind.national,
+          name: name,
+          badge: 'Indisponível',
+          region: region,
+          unit: unit,
+          price: 'Sem cotação atual',
+          rawValue: 0,
+          variationLabel: 'Aguardando API',
+          trend: 'flat',
+          plainMeaning: meaning,
+          sourceLabel: defaultSource,
+          isLiveApi: false,
+          series: const [],
+        );
+      }
+
+      final usdNote = liveSeries?.usdValue != null
+          ? '≈ ${fmtUsd(liveSeries!.usdValue!)} / $unit'
+          : (secondaryTonFactor != null && secondaryTonFactor(val) != null
+              ? '≈ ${_brl0.format(secondaryTonFactor(val)!)} / t'
+              : '≈ ${fmtUsd(val / usdBid)}');
+
+      return MarketQuoteModel(
+        id: id,
+        group: MarketGroupKind.national,
+        name: name,
+        badge: 'Ao vivo · $unit',
+        region: region,
+        unit: unit,
+        price: fmt(val),
+        rawValue: val,
+        secondaryValueLabel: usdNote,
+        variationLabel: liveSeries?.dailyPctChange != null
+            ? fmtPct(liveSeries!.dailyPctChange)
+            : (liveSeries?.quoteDate != null ? liveSeries!.quoteDate! : 'Atualizado'),
+        trend: trendFromPct(liveSeries?.dailyPctChange),
+        plainMeaning: meaning,
+        sourceLabel: liveSeries?.sourceLabel ?? defaultSource,
+        isLiveApi: true,
+        series: liveSeries?.history ?? const [],
+      );
+    }
+
+    final national = [
+      buildLiveOrEmpty(
+        id: 'nat-cafe-arabica',
+        name: 'Café Arábica',
+        region: 'Brasil (CEPEA/ESALQ)',
+        unit: 'saca 60 kg',
+        meaning: 'Indicador físico de Café Arábica tipo 6 bebida dura.',
+        liveSeries: payload?.cepeaArabica,
+      ),
+      buildLiveOrEmpty(
+        id: 'nat-cafe-conilon',
+        name: 'Café Conilon',
+        region: 'Espírito Santo (Robusta/Conilon)',
+        unit: 'saca 60 kg',
+        meaning: 'Indicador capixaba tipo 6/7 bica corrida (CEPEA/ESALQ).',
+        liveSeries: payload?.cepeaRobusta,
+      ),
+      buildLiveOrEmpty(
+        id: 'nat-boi-gordo',
+        name: 'Boi Gordo',
+        region: 'São Paulo / MS',
+        unit: 'arroba',
+        meaning: 'Indicador de boi gordo à vista (CEPEA/ESALQ / AgroDoc AI).',
+        liveSeries: payload?.cepeaBoiSpot,
+        legacyScalar: payload?.liveBoiGordoArroba,
+      ),
+      buildLiveOrEmpty(
+        id: 'nat-soja-saca',
+        name: 'Soja em Grão',
+        region: 'Paranaguá / Paraná',
+        unit: 'saca 60 kg',
+        meaning: 'Preço médio pago pela saca de 60 kg no mercado físico.',
+        liveSeries: payload?.cepeaSojaParanagua,
+        legacyScalar: payload?.liveSojaPerSaca,
+        secondaryTonFactor: (v) => v * _kgPerTonOverSaca,
+      ),
+      buildLiveOrEmpty(
+        id: 'nat-milho-saca',
+        name: 'Milho Seco',
+        region: 'Campinas / Brasil',
+        unit: 'saca 60 kg',
+        meaning: 'Referência de grão e custo de ração na propriedade.',
+        liveSeries: payload?.cepeaMilhoCampinas,
+        legacyScalar: payload?.liveMilhoPerSaca,
+        secondaryTonFactor: (v) => v * _kgPerTonOverSaca,
+      ),
+      buildLiveOrEmpty(
+        id: 'nat-trigo-ton',
+        name: 'Trigo (Paraná)',
+        region: 'Paraná',
+        unit: 't (1.000 kg)',
+        meaning: 'Indicador em tonelada com conversão rápida para saca 60 kg.',
+        liveSeries: payload?.cepeaTrigoParana,
+        formatWhole: true,
+      ),
+    ];
+
+    // Export Parity (US$/t = usdValue * 1000/60) from live CEPEA usdValue when available.
+    final exterior = <MarketQuoteModel>[];
+    void addExportParity({
+      required String id,
+      required String name,
+      required RawCommoditySeries? source,
+      required String region,
+    }) {
+      if (source?.usdValue == null || source!.usdValue! <= 0) return;
+      final usdPerTon = source.usdValue! * _kgPerTonOverSaca;
+      exterior.add(
+        MarketQuoteModel(
+          id: id,
+          group: MarketGroupKind.exterior,
+          name: name,
+          badge: 'Paridade · US\$/t',
+          region: region,
+          unit: 'tonelada',
+          price: '${fmtUsd(usdPerTon)} / t',
+          rawValue: usdPerTon,
+          secondaryValueLabel: '≈ ${_brl0.format(usdPerTon * usdBid)} / t',
+          variationLabel: fmtPct(source.dailyPctChange),
+          trend: trendFromPct(source.dailyPctChange),
+          plainMeaning:
+              'Paridade de exportação calculada a partir do valor em dólar CEPEA.',
+          sourceLabel: '${source.sourceLabel} + AwesomeAPI',
+          isLiveApi: true,
+          isUsdSeries: true,
+          series: source.history
+              .map(
+                (pt) => MarketChartPoint(
+                  label: pt.label,
+                  value: (pt.value / usdBid) * _kgPerTonOverSaca,
+                  formattedValue:
+                      '${fmtUsd((pt.value / usdBid) * _kgPerTonOverSaca)} / t',
+                ),
+              )
+              .toList(growable: false),
+        ),
+      );
+    }
+
+    addExportParity(
+      id: 'ext-arabica-ton',
+      name: 'Café Arábica (Exportação)',
+      source: payload?.cepeaArabica,
+      region: 'FOB Brasil',
+    );
+    addExportParity(
+      id: 'ext-conilon-ton',
+      name: 'Café Conilon (Exportação)',
+      source: payload?.cepeaRobusta,
+      region: 'ES → Exterior',
+    );
+    addExportParity(
+      id: 'ext-soja-ton',
+      name: 'Soja (Exportação)',
+      source: payload?.cepeaSojaParanagua,
+      region: 'Porto de Paranaguá',
+    );
+
+    final syncedTime = payload?.syncedAtUtc.subtract(const Duration(hours: 3));
+    final hh = syncedTime?.hour.toString().padLeft(2, '0') ?? '';
+    final mm = syncedTime?.minute.toString().padLeft(2, '0') ?? '';
+    final hasLiveAgro = payload?.hasAnyLiveCommodity ?? false;
+
+    return MarketOverviewModel(
+      currencies: currencies,
+      nationalQuotes: national,
+      exteriorQuotes: exterior,
+      ceasaItems: CeasaReferenceDb.ceasaPreviewItems,
+      ceasaSnapshot: payload?.ceasaSnapshot,
+      liveFxSynced: isLiveFx,
+      liveAgroSynced: hasLiveAgro,
+      usdToBrlRate: usdBid,
+      lastSyncedLabel: (isLiveFx || hasLiveAgro)
+          ? 'Atualizado às $hh:$mm BRT'
+          : 'Sem sincronização ao vivo — conecte-se para atualizar',
+      syncedAtUtc: payload?.syncedAtUtc,
+    );
+  }
+
+  Future<LiveMarketCachePayload?> _readCachedPayload() async {
+    final row = await _db.marketDao.getById(_cacheRowId);
+    if (row == null) return null;
+    try {
+      final decoded = jsonDecode(row.payloadJson);
+      if (decoded is Map<String, dynamic>) {
+        return LiveMarketCachePayload.fromJson(decoded);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  Future<void> _saveCachedPayload(LiveMarketCachePayload payload) {
+    return _db.marketDao.upsertQuote(
+      MarketQuotesTableCompanion.insert(
+        id: _cacheRowId,
+        groupKind: 'overview',
+        sourceName: 'AwesomeAPI+CEPEA+CEASA-ES',
+        isLive: Value(payload.usd != null || payload.hasAnyLiveCommodity),
+        fetchedAtUtc: payload.syncedAtUtc,
+        payloadJson: jsonEncode(payload.toJson()),
+      ),
+    );
+  }
+}

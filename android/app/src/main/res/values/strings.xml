@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Manejo Certo</string>
+
+    <!-- Nomes e descricoes dos presets redimensionaveis no seletor Android -->
+    <string name="widget_compact_label">Manejo Certo · Compacto (2×2)</string>
+    <string name="widget_compact_description">Resumo rápido com temperatura, condição, alerta e última atualização. Redimensionável para qualquer tamanho.</string>
+
+    <string name="widget_expanded_label">Manejo Certo · Padrão (4×2)</string>
+    <string name="widget_expanded_description">Condição atual, umidade, vento, chuva, Delta-T (Stull), alertas e manejo. Redimensionável para 2×2, 5×2 ou maior.</string>
+
+    <string name="widget_wide_label">Manejo Certo · Amplo (5×2)</string>
+    <string name="widget_wide_description">Painel panorâmico ideal para telas largas e tablets com leitura lado a lado. Totalmente redimensionável.</string>
+
+    <string name="widget_large_label">Manejo Certo · Painel (4×3)</string>
+    <string name="widget_large_description">Visão completa de campo com cena climática, chuvas da semana, irrigação, pulverização e alerta oficial. Redimensionável.</string>
+
+    <string name="widget_carousel_label">Manejo Certo · Carrossel (4×2)</string>
+    <string name="widget_carousel_description">Alterne entre Clima e Semana, Próximas horas, Manejo e Mercado agrícola usando as setas ‹ e ›.</string>
+
+    <string name="widget_hourly_label">Manejo Certo · Próximas horas (4×2)</string>
+    <string name="widget_hourly_description">Previsão horária rápida com temperatura, ícone climático e chance de chuva para os próximos horários.</string>
+
+    <string name="widget_market_label">Manejo Certo · Mercado (4×2)</string>
+    <string name="widget_market_description">Cotações recentes do dólar e principais commodities sincronizadas no aplicativo.</string>
+
+    <!-- Labels de acessibilidade e metricas -->
+    <string name="widget_refresh_cd">Atualizar dados do widget</string>
+    <string name="widget_open_alerts_cd">Abrir alertas oficiais</string>
+    <string name="widget_metric_humidity">Umidade</string>
+    <string name="widget_metric_wind">Vento</string>
+    <string name="widget_metric_rain">Chuva hoje</string>
+    <string name="widget_metric_delta_t">Delta-T</string>
+    <string name="widget_empty_title">Configure seu local</string>
+    <string name="widget_empty_hint">Toque para selecionar sua propriedade e sincronizar.</string>
+    <string name="widget_waiting_sync">Aguardando sincronização</string>
+</resources>

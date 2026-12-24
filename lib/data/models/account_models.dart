@@ -1,0 +1,174 @@
+import 'package:flutter/foundation.dart';
+
+import 'alert_models.dart';
+
+@immutable
+class MarketVisibilityPreferences {
+  const MarketVisibilityPreferences({
+    this.showCurrencies = true,
+    this.showWeeklyChart = true,
+    this.showNationalQuotes = true,
+    this.showExteriorQuotes = true,
+    this.showCeasaSection = true,
+    this.hiddenQuoteIds = const [],
+  });
+
+  factory MarketVisibilityPreferences.fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return const MarketVisibilityPreferences();
+    }
+    final hiddenRaw = raw['hiddenQuoteIds'];
+    final hidden = hiddenRaw is List
+        ? hiddenRaw
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false)
+        : const <String>[];
+
+    return MarketVisibilityPreferences(
+      showCurrencies: raw['showCurrencies'] != false,
+      showWeeklyChart: raw['showWeeklyChart'] != false,
+      showNationalQuotes: raw['showNationalQuotes'] != false,
+      showExteriorQuotes: raw['showExteriorQuotes'] != false,
+      showCeasaSection: raw['showCeasaSection'] != false,
+      hiddenQuoteIds: hidden,
+    );
+  }
+
+  final bool showCurrencies;
+  final bool showWeeklyChart;
+  final bool showNationalQuotes;
+  final bool showExteriorQuotes;
+  final bool showCeasaSection;
+  final List<String> hiddenQuoteIds;
+
+  Map<String, dynamic> toJson() => {
+        'showCurrencies': showCurrencies,
+        'showWeeklyChart': showWeeklyChart,
+        'showNationalQuotes': showNationalQuotes,
+        'showExteriorQuotes': showExteriorQuotes,
+        'showCeasaSection': showCeasaSection,
+        'hiddenQuoteIds': hiddenQuoteIds,
+      };
+
+  MarketVisibilityPreferences copyWith({
+    bool? showCurrencies,
+    bool? showWeeklyChart,
+    bool? showNationalQuotes,
+    bool? showExteriorQuotes,
+    bool? showCeasaSection,
+    List<String>? hiddenQuoteIds,
+  }) {
+    return MarketVisibilityPreferences(
+      showCurrencies: showCurrencies ?? this.showCurrencies,
+      showWeeklyChart: showWeeklyChart ?? this.showWeeklyChart,
+      showNationalQuotes: showNationalQuotes ?? this.showNationalQuotes,
+      showExteriorQuotes: showExteriorQuotes ?? this.showExteriorQuotes,
+      showCeasaSection: showCeasaSection ?? this.showCeasaSection,
+      hiddenQuoteIds: hiddenQuoteIds ?? this.hiddenQuoteIds,
+    );
+  }
+}
+
+/// Preferencias completas de conta (todas efetivas no nativo — Q6 e Q8).
+/// Espelha `UserPreferencesModel` e `account_data/{uid}_preferences` (<= 25 campos).
+@immutable
+class UserPreferencesModel {
+  const UserPreferencesModel({
+    this.notificationsEnabled = true,
+    this.metricUnits = true,
+    this.offlineSyncEnabled = true,
+    this.ruralDataSaver = false,
+    this.alertGeoScope = AlertGeoScope.microregion,
+    this.simpleLanguageAlerts = true,
+    this.confirmImportantActions = false,
+    this.compactMarketCards = false,
+    this.language = 'Português (Brasil)',
+    this.marketVisibility = const MarketVisibilityPreferences(),
+    this.updatedAtUtc,
+    this.deviceId,
+  });
+
+  factory UserPreferencesModel.fromJson(Map<String, dynamic> json) {
+    final updRaw = json['updatedAtIso'] ?? json['updatedAt'];
+    return UserPreferencesModel(
+      notificationsEnabled: json['notificationsEnabled'] != false,
+      metricUnits: json['metricUnits'] != false,
+      offlineSyncEnabled: json['offlineSyncEnabled'] != false,
+      ruralDataSaver: json['ruralDataSaver'] == true,
+      alertGeoScope: AlertGeoScope.fromStorage(json['alertGeoScope']),
+      simpleLanguageAlerts: json['simpleLanguageAlerts'] != false,
+      confirmImportantActions: json['confirmImportantActions'] == true,
+      compactMarketCards: json['compactMarketCards'] == true,
+      language: (json['language'] as String?)?.trim().isNotEmpty == true
+          ? (json['language'] as String).trim()
+          : 'Português (Brasil)',
+      marketVisibility:
+          MarketVisibilityPreferences.fromJson(json['marketVisibility']),
+      updatedAtUtc:
+          updRaw is String ? DateTime.tryParse(updRaw)?.toUtc() : null,
+      deviceId: json['deviceId']?.toString(),
+    );
+  }
+
+  final bool notificationsEnabled;
+  final bool metricUnits;
+  final bool offlineSyncEnabled;
+  final bool ruralDataSaver;
+  final AlertGeoScope alertGeoScope;
+  final bool simpleLanguageAlerts;
+  final bool confirmImportantActions;
+  final bool compactMarketCards;
+  final String language;
+  final MarketVisibilityPreferences marketVisibility;
+  final DateTime? updatedAtUtc;
+  final String? deviceId;
+
+  Map<String, dynamic> toJson({String? uid}) => {
+        'uid': ?uid,
+        'notificationsEnabled': notificationsEnabled,
+        'metricUnits': metricUnits,
+        'offlineSyncEnabled': offlineSyncEnabled,
+        'ruralDataSaver': ruralDataSaver,
+        'alertGeoScope': alertGeoScope.storageKey,
+        'simpleLanguageAlerts': simpleLanguageAlerts,
+        'confirmImportantActions': confirmImportantActions,
+        'compactMarketCards': compactMarketCards,
+        'language': language,
+        'marketVisibility': marketVisibility.toJson(),
+        if (updatedAtUtc != null)
+          'updatedAtIso': updatedAtUtc!.toIso8601String(),
+        if (deviceId != null) 'deviceId': deviceId,
+      };
+
+  UserPreferencesModel copyWith({
+    bool? notificationsEnabled,
+    bool? metricUnits,
+    bool? offlineSyncEnabled,
+    bool? ruralDataSaver,
+    AlertGeoScope? alertGeoScope,
+    bool? simpleLanguageAlerts,
+    bool? confirmImportantActions,
+    bool? compactMarketCards,
+    String? language,
+    MarketVisibilityPreferences? marketVisibility,
+    DateTime? updatedAtUtc,
+    String? deviceId,
+  }) {
+    return UserPreferencesModel(
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      metricUnits: metricUnits ?? this.metricUnits,
+      offlineSyncEnabled: offlineSyncEnabled ?? this.offlineSyncEnabled,
+      ruralDataSaver: ruralDataSaver ?? this.ruralDataSaver,
+      alertGeoScope: alertGeoScope ?? this.alertGeoScope,
+      simpleLanguageAlerts: simpleLanguageAlerts ?? this.simpleLanguageAlerts,
+      confirmImportantActions:
+          confirmImportantActions ?? this.confirmImportantActions,
+      compactMarketCards: compactMarketCards ?? this.compactMarketCards,
+      language: language ?? this.language,
+      marketVisibility: marketVisibility ?? this.marketVisibility,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+      deviceId: deviceId ?? this.deviceId,
+    );
+  }
+}

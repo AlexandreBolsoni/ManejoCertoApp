@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Modo claro — tokens oficiais de AppColors.light* (ManejoCerto) -->
+    <color name="widget_bg_card">#FFFFFF</color>
+    <color name="widget_border_subtle">#E2E8F0</color>
+    <color name="widget_bg_inner">#F8FAFC</color>
+    <color name="widget_bg_btn">#F1F5F9</color>
+
+    <color name="widget_text_primary">#111827</color>
+    <color name="widget_text_secondary">#4B5563</color>
+    <color name="widget_text_muted">#6B7280</color>
+
+    <color name="widget_brand_primary">#15803D</color>
+    <color name="widget_brand_soft_bg">#DCFCE7</color>
+    <color name="widget_brand_soft_text">#166534</color>
+
+    <color name="widget_alert_bg">#FEF3C7</color>
+    <color name="widget_alert_border">#F59E0B</color>
+    <color name="widget_alert_text">#92400E</color>
+
+    <color name="widget_stale_bg">#FEF3C7</color>
+    <color name="widget_stale_text">#92400E</color>
+    <color name="widget_stale_dot">#F59E0B</color>
+
+    <color name="widget_danger_bg">#FEE2E2</color>
+    <color name="widget_danger_border">#DC2626</color>
+    <color name="widget_danger_text">#991B1B</color>
+
+    <color name="widget_icon_tint">#15803D</color>
+    <color name="widget_icon_muted">#4B5563</color>
+    <color name="splash_bg">#F4F6F5</color>
+</resources>
