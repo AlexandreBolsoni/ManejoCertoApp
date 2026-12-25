@@ -1,22 +1,14 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router/app_routes.dart';
-import '../../../core/notifications/push_notification_service.dart';
-import '../../../core/permissions/app_permissions_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/utils/date_formatters.dart';
-import '../../../data/data_providers.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/database_providers.dart';
-import '../../../data/models/account_models.dart';
 import '../../../shared/widgets/widgets.dart';
-import '../../auth/presentation/auth_controller.dart';
-import '../../auth/presentation/widgets/permissions_consent_sheet.dart';
 
 enum _AlertFilterTab { active, important, unread, resolved }
 
@@ -33,36 +25,10 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
   final Set<String> _resolvedLocalIds = {};
   final Set<String> _deletedLocalIds = {};
   final Set<String> _readLocalIds = {};
-  bool _notificationsPanelExpanded = true;
-  AppPermissionsSnapshot _permStatus = const AppPermissionsSnapshot();
-  String? _testFeedback;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_refreshPermissions());
-  }
-
-  Future<void> _refreshPermissions() async {
-    final status = await ref.read(appPermissionsServiceProvider).readStatus();
-    if (!mounted) return;
-    setState(() => _permStatus = status);
-  }
-
-  Future<void> _savePrefs(String accountId, UserPreferencesModel next) async {
-    await ref.read(accountPreferencesRepositoryProvider).savePreferences(
-          accountId: accountId,
-          preferences: next,
-        );
-  }
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
-    final auth = ref.watch(authSessionProvider);
-    final accountId = auth.user?.uid ?? 'guest';
-    final prefs = ref.watch(_alertsPrefsProvider(accountId)).value ??
-        const UserPreferencesModel();
     final allRows = ref.watch(_officialAlertRowsProvider).value ??
         const <OfficialAlertsTableData>[];
     final nowUtc = DateTime.now().toUtc();
@@ -121,7 +87,6 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
       edgeOffset: topInset,
       displacement: 30,
       onRefresh: () async {
-        await _refreshPermissions();
         ref.invalidate(_officialAlertRowsProvider);
       },
       child: ListView(
@@ -133,85 +98,18 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Alertas e Notificações',
+                  'Alertas',
                   style: context.mcText.headlineLarge?.copyWith(
                     color: mc.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Avisos oficiais da propriedade e notificações de alertas, tempo e manejo.',
+                  'Avisos oficiais da propriedade (INMET e Defesa Civil). '
+                  'Configure notificações do celular em Preferências.',
                   style: context.mcText.bodyMedium?.copyWith(
                     color: mc.textSecondary,
                   ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _NotificationCenterCard(
-                  prefs: prefs,
-                  osPermission: _permStatus.notifications,
-                  expanded: _notificationsPanelExpanded,
-                  testFeedback: _testFeedback,
-                  onToggleExpanded: () => setState(
-                    () => _notificationsPanelExpanded =
-                        !_notificationsPanelExpanded,
-                  ),
-                  onRequestPermission: () async {
-                    final granted = await PermissionsConsentSheet
-                        .explainAndRequestNotifications(context, ref);
-                    await _refreshPermissions();
-                    if (granted) {
-                      await _savePrefs(
-                        accountId,
-                        prefs.copyWith(notificationsEnabled: true),
-                      );
-                      await ref
-                          .read(pushNotificationServiceProvider)
-                          .ensureLocalNotificationsReady();
-                    }
-                  },
-                  onToggleMaster: (enabled) async {
-                    if (enabled && !_permStatus.notifications.isGranted) {
-                      final ok = await PermissionsConsentSheet
-                          .explainAndRequestNotifications(context, ref);
-                      await _refreshPermissions();
-                      if (!ok &&
-                          _permStatus.notifications !=
-                              AppPermissionState.unavailable) {
-                        return;
-                      }
-                    }
-                    await _savePrefs(
-                      accountId,
-                      prefs.copyWith(notificationsEnabled: enabled),
-                    );
-                  },
-                  onUpdateCategories: (cats) => _savePrefs(
-                    accountId,
-                    prefs.copyWith(notificationCategories: cats),
-                  ),
-                  onSendTest: (category) async {
-                    if (!_permStatus.notifications.isGranted &&
-                        _permStatus.notifications !=
-                            AppPermissionState.unavailable) {
-                      final ok = await PermissionsConsentSheet
-                          .explainAndRequestNotifications(context, ref);
-                      await _refreshPermissions();
-                      if (!ok) return;
-                    }
-                    final sent = await ref
-                        .read(pushNotificationServiceProvider)
-                        .sendTestNotification(category: category);
-                    if (!mounted) return;
-                    setState(() {
-                      _testFeedback = sent
-                          ? 'Notificação de teste enviada para a barra do celular.'
-                          : 'Ative a permissão de notificações do aparelho para visualizar o aviso.';
-                    });
-                  },
-                  onOpenAllPermissions: () async {
-                    await PermissionsConsentSheet.show(context);
-                    await _refreshPermissions();
-                  },
                 ),
                 const SizedBox(height: AppSpacing.md),
               Row(
@@ -711,253 +609,6 @@ class _AlertCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-final _alertsPrefsProvider =
-    StreamProvider.family<UserPreferencesModel, String>((ref, accountId) {
-  return ref
-      .watch(accountPreferencesRepositoryProvider)
-      .watchPreferences(accountId);
-});
-
-/// Central de Notificacoes dentro da aba Alertas e Notificacoes:
-/// permite ativar com explicacao simples, escolher categorias (Alertas oficiais,
-/// Mudancas no tempo, Manejo e Resumo diario) e testar o envio no celular.
-class _NotificationCenterCard extends StatelessWidget {
-  const _NotificationCenterCard({
-    required this.prefs,
-    required this.osPermission,
-    required this.expanded,
-    required this.testFeedback,
-    required this.onToggleExpanded,
-    required this.onRequestPermission,
-    required this.onToggleMaster,
-    required this.onUpdateCategories,
-    required this.onSendTest,
-    required this.onOpenAllPermissions,
-  });
-
-  final UserPreferencesModel prefs;
-  final AppPermissionState osPermission;
-  final bool expanded;
-  final String? testFeedback;
-  final VoidCallback onToggleExpanded;
-  final VoidCallback onRequestPermission;
-  final ValueChanged<bool> onToggleMaster;
-  final ValueChanged<NotificationCategoriesPreferences> onUpdateCategories;
-  final ValueChanged<String> onSendTest;
-  final VoidCallback onOpenAllPermissions;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final cats = prefs.notificationCategories;
-    final needsPermission = !osPermission.isGranted &&
-        osPermission != AppPermissionState.unavailable;
-
-    return AppCard(
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onToggleExpanded,
-            child: Row(
-              children: [
-                const AppIconBadge(icon: AppIconName.bell, size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Notificações do Celular',
-                        style: context.mcText.titleMedium?.copyWith(
-                          color: mc.textPrimary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'Alertas oficiais, mudanças no tempo e horários de manejo',
-                        style: context.mcText.bodySmall?.copyWith(
-                          color: mc.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                AppStatusBadge(
-                  label: needsPermission
-                      ? 'Ativar'
-                      : (prefs.notificationsEnabled ? 'Ativas' : 'Pausadas'),
-                  tone: needsPermission
-                      ? AppBadgeTone.warning
-                      : (prefs.notificationsEnabled
-                          ? AppBadgeTone.brand
-                          : AppBadgeTone.neutral),
-                ),
-              ],
-            ),
-          ),
-          if (expanded) ...[
-            const SizedBox(height: 12),
-            if (needsPermission) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: mc.alertIconBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: mc.alertWarningBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Receba avisos importantes sem abrir o app',
-                      style: context.mcText.titleSmall?.copyWith(
-                        color: mc.textPrimary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Antes de pedir permissão ao celular, explicamos exatamente '
-                      'para que usamos os avisos de tempestade, chuva e manejo.',
-                      style: context.mcText.bodySmall?.copyWith(
-                        color: mc.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    AppButton(
-                      label: 'Ativar notificações (com explicação)',
-                      icon: AppIconName.bell,
-                      expanded: true,
-                      onPressed: onRequestPermission,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              value: prefs.notificationsEnabled,
-              onChanged: onToggleMaster,
-              title: const Text('Receber notificações do Manejo Certo'),
-              subtitle: const Text(
-                'Liga ou pausa todos os avisos locais e push deste aparelho.',
-              ),
-            ),
-            if (prefs.notificationsEnabled) ...[
-              const Divider(height: 12),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: cats.officialAlerts,
-                onChanged: (v) =>
-                    onUpdateCategories(cats.copyWith(officialAlerts: v)),
-                title: const Text('Alertas oficiais (INMET / Defesa Civil)'),
-                subtitle: const Text(
-                  'Avisos de tempestade, granizo, ventos fortes e chuvas intensas.',
-                ),
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: cats.weatherChanges,
-                onChanged: (v) =>
-                    onUpdateCategories(cats.copyWith(weatherChanges: v)),
-                title: const Text('Mudanças no tempo e chuva chegando'),
-                subtitle: const Text(
-                  'Avisa quando há chuva forte ou trovoada prevista nas próximas horas.',
-                ),
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: cats.managementWindows,
-                onChanged: (v) =>
-                    onUpdateCategories(cats.copyWith(managementWindows: v)),
-                title: const Text('Melhores horários de irrigação e pulverização'),
-                subtitle: const Text(
-                  'Lembra quando a janela de irrigação ou Delta-T está favorável.',
-                ),
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: cats.dailySummary,
-                onChanged: (v) =>
-                    onUpdateCategories(cats.copyWith(dailySummary: v)),
-                title: const Text('Resumo diário do clima e mercado'),
-                subtitle: const Text(
-                  'Boletim curto pela manhã com previsão do dia e cotações.',
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Testar como a notificação aparece no celular:',
-                style: context.mcText.labelSmall?.copyWith(
-                  color: mc.textSecondary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Tempo',
-                      variant: AppButtonVariant.quiet,
-                      onPressed: () => onSendTest('weather'),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: AppButton(
-                      label: 'Manejo',
-                      variant: AppButtonVariant.quiet,
-                      onPressed: () => onSendTest('management'),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: AppButton(
-                      label: 'Alerta',
-                      variant: AppButtonVariant.quiet,
-                      onPressed: () => onSendTest('urgent'),
-                    ),
-                  ),
-                ],
-              ),
-              if (testFeedback != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  testFeedback!,
-                  style: context.mcText.bodySmall?.copyWith(
-                    color: mc.brandSoftText,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ],
-            const SizedBox(height: 10),
-            AppButton(
-              label: 'Ver explicação de todas as permissões',
-              icon: AppIconName.shield,
-              variant: AppButtonVariant.softPill,
-              expanded: true,
-              onPressed: onOpenAllPermissions,
-            ),
-          ],
-        ],
         ),
       ),
     );

@@ -4,9 +4,9 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| Versão deste documento | 2.22.1 — OS-2026-03: Estilo configurável dos widgets (`Tradicional Limpo` padrão · `Atmosférico Sutil` · `Cartão Neutro`), correção da costura `atan2` e dos astros em `shaders/sky.frag`/`SkyCelestialLayer`/`NightStarsLayer`, 11 fundos atmosféricos limpos e 7 previews atualizados |
+| Versão deste documento | 2.22.2 — Deduplicação persistente de alertas em SQLite/Drift + disparo em background via WorkManager, tela Alertas limpa com central de notificações unificada em Preferências e novo layout do Widget Carrossel 3 abas (Clima · Horas · Mercado) anti-corte |
 | Data da auditoria | 25/12/2026 |
-| Estado | **v2.22.1 consolidado e validado (`flutter analyze` 0 issues, `100/100` testes + APK release assinado/ofuscado)** |
+| Estado | **v2.22.2 consolidado e validado (`flutter analyze` 0 issues, `102/102` testes + APK release assinado/ofuscado)** |
 | Fonte original de referência | `ManejoCerto` Web v2.14.2 (commit `e1b41f18374b558999c580b838fc752b2da5a734`, cópia local removida em 23/12/2026 após consolidação 100% Flutter) |
 | Repositório Flutter | Raiz de `ManejoCertoApp/` (Flutter **3.47.1** stable / Dart **3.13.1**) |
 | Idioma do produto e da documentação | Português do Brasil |

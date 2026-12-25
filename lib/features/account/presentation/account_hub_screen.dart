@@ -230,9 +230,15 @@ class AccountHubScreen extends ConsumerWidget {
                 const AccountProfileCard(),
                 const SizedBox(height: AppSpacing.md),
               ],
+              // Card de Notificacoes e Alertas no Celular (aberto no topo de Preferencias, retratil no Mais)
+              NotificationPreferencesCard(
+                initiallyExpanded: section == AccountHubSection.preferences,
+                highlighted: section == AccountHubSection.preferences,
+              ),
+              const SizedBox(height: AppSpacing.md),
               // Card "O que mostrar no Mercado" (Screenshot #10)
               AppCard(
-                highlighted: section == AccountHubSection.preferences,
+                highlighted: false,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aba ativa do Carrossel (verde Manejo Certo) -->
+<!-- Aba ativa dentro da barra segmentada de vidro (verde Manejo Certo) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#D922C55E" />
+    <solid android:color="#E61FA866" />
     <stroke
-        android:width="1dp"
-        android:color="#80FFFFFF" />
-    <corners android:radius="12dp" />
+        android:width="0.75dp"
+        android:color="#66FFFFFF" />
+    <corners android:radius="9dp" />
 </shape>

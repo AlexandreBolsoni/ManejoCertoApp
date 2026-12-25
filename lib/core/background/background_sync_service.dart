@@ -24,11 +24,15 @@ import '../../data/repositories/market_repository.dart';
 import '../../data/repositories/postal_geo_repository.dart';
 import '../../data/repositories/weather_repository.dart';
 import '../../data/sync/outbox_sync_coordinator.dart';
+import '../agronomy/crop_decision_engine.dart';
+import '../agronomy/crop_knowledge_base.dart';
+import '../agronomy/crop_models.dart';
 import '../firebase/firebase_runtime.dart';
 import '../home_widget/home_widget_bridge.dart';
 import '../home_widget/widget_deep_link.dart';
 import '../home_widget/widget_snapshot.dart';
 import '../network/dio_client.dart';
+import '../notifications/push_notification_service.dart';
 import '../utils/app_logger.dart';
 
 /// Top-level WorkManager entry point executed in a background isolate.
@@ -256,8 +260,9 @@ class BackgroundSyncService {
       );
 
       if (weatherRes.data != null) {
+        final snapshot = weatherRes.data!;
         final widgetSnapshot = WidgetSnapshotV1.fromWeatherSnapshot(
-          weather: weatherRes.data!,
+          weather: snapshot,
           accountId: accountId,
           locationId: active.id,
           origin: weatherRes.origin,
@@ -266,6 +271,35 @@ class BackgroundSyncService {
           fetchedAtUtc: weatherRes.fetchedAtUtc,
         );
         await bridge.saveSnapshot(widgetSnapshot);
+
+        // Dispara notificacoes locais reais em background (alertas INMET/Defesa Civil,
+        // chuva/tempestade, manejo e resumo diario) com deduplicacao persistida no Drift
+        // para chegar com o app fechado e NUNCA repetir ao reabrir o app.
+        if (prefs.notificationsEnabled) {
+          CropAdvisoryDigest? advisory;
+          try {
+            final cropBase = await CropKnowledgeBase.loadFromAssets();
+            final crops = active.individualCrops;
+            final primaryCrop = crops.length == 1 ? crops.first : '';
+            advisory = CropDecisionEngine.buildCropAdvisoryDigest(
+              telemetry: snapshot,
+              knowledgeBase: cropBase,
+              cropNameOrId: primaryCrop,
+            );
+          } catch (_) {
+            advisory = null;
+          }
+          final pushService = PushNotificationService(
+            firebaseRuntime,
+            preferencesDao: db.preferencesDao,
+          );
+          await pushService.evaluateAndNotifyLocalConditions(
+            snapshot: snapshot,
+            prefs: prefs,
+            advisory: advisory,
+          );
+          await pushService.dispose();
+        }
       } else {
         await bridge.markExistingSnapshotStale(isOffline: !isOnline);
       }

@@ -16,7 +16,7 @@
     <string name="widget_large_description">Visão completa de campo com cena climática, chuvas da semana, irrigação, pulverização e alerta oficial. Redimensionável.</string>
 
     <string name="widget_carousel_label">Manejo Certo · Carrossel (4×2)</string>
-    <string name="widget_carousel_description">Alterne entre Clima e Semana, Próximas horas, Manejo e Mercado agrícola usando as setas ‹ e ›.</string>
+    <string name="widget_carousel_description">Alterne entre Clima e Semana, Próximas horas e Mercado agrícola tocando nas 3 abas inferiores.</string>
 
     <string name="widget_hourly_label">Manejo Certo · Próximas horas (4×2)</string>
     <string name="widget_hourly_description">Previsão horária rápida com temperatura, ícone climático e chance de chuva para os próximos horários.</string>

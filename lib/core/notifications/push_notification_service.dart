@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -7,7 +8,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/router/app_routes.dart';
+import '../../data/local/daos/preferences_dao.dart';
+import '../../data/local/database_providers.dart';
 import '../../data/models/account_models.dart';
+import '../../data/models/alert_models.dart';
 import '../../data/models/weather_models.dart';
 import '../agronomy/crop_models.dart';
 import '../firebase/firebase_runtime.dart';
@@ -36,7 +40,15 @@ class PushNotificationService {
   PushNotificationService(
     this._firebaseRuntime, {
     FlutterLocalNotificationsPlugin? localNotifications,
+    this._preferencesDao,
+    this._localShowOverride,
   }) : _local = localNotifications ?? FlutterLocalNotificationsPlugin();
+
+  static const String _dispatchScope = 'device';
+  static const String _dispatchStateKey = 'notif_dispatch_state_v1';
+  static const Duration _seenAlertTtl = Duration(days: 7);
+  static const Duration _categoryCooldown = Duration(hours: 6);
+  static const Duration _dailySummaryCooldown = Duration(hours: 18);
 
   static const String channelUrgentId = 'mc_alerts_urgent';
   static const String channelAttentionId = 'mc_alerts_attention';
@@ -55,8 +67,15 @@ class PushNotificationService {
 
   final FirebaseRuntime _firebaseRuntime;
   final FlutterLocalNotificationsPlugin _local;
+  final PreferencesDao? _preferencesDao;
+  final Future<void> Function({
+    required String title,
+    required String body,
+    required String channelId,
+    required String route,
+  })? _localShowOverride;
 
-  final Set<String> _seenAlertIds = <String>{};
+  final Map<String, DateTime> _seenAlertTimestampsUtc = <String, DateTime>{};
   final Map<String, DateTime> _lastCategoryDispatchUtc = <String, DateTime>{};
   final StreamController<String> _routeController =
       StreamController<String>.broadcast();
@@ -69,6 +88,121 @@ class PushNotificationService {
   String _activeDeviceId = 'mobile-device';
 
   Stream<String> get openedRoutes => _routeController.stream;
+
+  /// Assinatura semantica estavel de um alerta oficial para evitar reenvio
+  /// duplicado mesmo se a API regenerar o ID do mesmo evento (ex.: Onda de calor).
+  static String buildOfficialAlertSignature(
+    OfficialCivilDefenseAlert alert, {
+    String stateUf = '',
+  }) {
+    String norm(String raw) => raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+'), '_')
+        .replaceAll(RegExp(r'[^a-z0-9_áàâãéêíóôõúç-]'), '');
+    final uf = stateUf.isNotEmpty
+        ? stateUf
+        : (alert.states.isNotEmpty ? alert.states.first : '');
+    final endDay = alert.endsAtUtc != null
+        ? '${alert.endsAtUtc!.year}-${alert.endsAtUtc!.month}-${alert.endsAtUtc!.day}'
+        : 'open';
+    return 'official_sig_${norm(alert.issuerOrg)}_${norm(alert.event)}_${norm(uf)}_$endDay';
+  }
+
+  Future<void> _hydrateDispatchState(DateTime nowUtc) async {
+    final dao = _preferencesDao;
+    if (dao == null) return;
+    try {
+      final row = await dao.getEntry(_dispatchScope, _dispatchStateKey);
+      if (row == null) return;
+      final decoded = jsonDecode(row.valueJson);
+      if (decoded is! Map<String, dynamic>) return;
+
+      final seenRaw = decoded['seenAlerts'];
+      if (seenRaw is Map) {
+        for (final entry in seenRaw.entries) {
+          final ts = DateTime.tryParse(entry.value.toString())?.toUtc();
+          if (ts != null && nowUtc.difference(ts) <= _seenAlertTtl) {
+            final key = entry.key.toString();
+            final current = _seenAlertTimestampsUtc[key];
+            if (current == null || ts.isAfter(current)) {
+              _seenAlertTimestampsUtc[key] = ts;
+            }
+          }
+        }
+      }
+
+      final catRaw = decoded['categoryLastUtc'];
+      if (catRaw is Map) {
+        for (final entry in catRaw.entries) {
+          final ts = DateTime.tryParse(entry.value.toString())?.toUtc();
+          if (ts != null && nowUtc.difference(ts) <= const Duration(days: 3)) {
+            final key = entry.key.toString();
+            final current = _lastCategoryDispatchUtc[key];
+            if (current == null || ts.isAfter(current)) {
+              _lastCategoryDispatchUtc[key] = ts;
+            }
+          }
+        }
+      }
+    } catch (error) {
+      AppLogger.warn(
+        'PushService',
+        'Falha ao carregar historico persistente de notificacoes.',
+        error: error,
+      );
+    }
+  }
+
+  Future<void> _persistDispatchState(DateTime nowUtc) async {
+    // Limpa chaves expiradas para manter o registro enxuto no SQLite.
+    _seenAlertTimestampsUtc.removeWhere(
+      (_, ts) => nowUtc.difference(ts) > _seenAlertTtl,
+    );
+    _lastCategoryDispatchUtc.removeWhere(
+      (_, ts) => nowUtc.difference(ts) > const Duration(days: 3),
+    );
+    if (_seenAlertTimestampsUtc.length > 250) {
+      final sorted = _seenAlertTimestampsUtc.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      _seenAlertTimestampsUtc
+        ..clear()
+        ..addEntries(sorted.take(200));
+    }
+
+    final dao = _preferencesDao;
+    if (dao == null) return;
+    try {
+      await dao.upsertEntry(
+        scope: _dispatchScope,
+        key: _dispatchStateKey,
+        valueJson: jsonEncode({
+          'seenAlerts': _seenAlertTimestampsUtc.map(
+            (k, v) => MapEntry(k, v.toIso8601String()),
+          ),
+          'categoryLastUtc': _lastCategoryDispatchUtc.map(
+            (k, v) => MapEntry(k, v.toIso8601String()),
+          ),
+        }),
+      );
+    } catch (error) {
+      AppLogger.warn(
+        'PushService',
+        'Falha ao salvar historico persistente de notificacoes.',
+        error: error,
+      );
+    }
+  }
+
+  bool _isAlreadySeen(String key, DateTime nowUtc) {
+    final ts = _seenAlertTimestampsUtc[key];
+    if (ts == null) return false;
+    if (nowUtc.difference(ts) > _seenAlertTtl) {
+      _seenAlertTimestampsUtc.remove(key);
+      return false;
+    }
+    return true;
+  }
 
   /// Resolve canal Android correspondente a severidade ou categoria da notificacao.
   static String resolveChannelId(String? severity) {
@@ -243,56 +377,86 @@ class PushNotificationService {
     }
   }
 
-  /// Dispara notificacao local imediata respeitando canais por categoria.
+  /// Dispara notificacao local imediata respeitando canais por categoria e
+  /// deduplicacao persistida em SQLite (sobrevive ao fechar/reabrir o app).
   Future<bool> showLocalNotification({
     required String title,
     required String body,
     required String category,
     String route = AppRoutes.alerts,
     String? dedupKey,
+    List<String> extraDedupKeys = const <String>[],
+    DateTime? nowUtc,
   }) async {
     if (kIsWeb) return false;
-    if (dedupKey != null && dedupKey.isNotEmpty) {
-      if (!_seenAlertIds.add(dedupKey)) return false;
-      if (_seenAlertIds.length > 200) _seenAlertIds.clear();
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final allKeys = <String>[
+      if (dedupKey != null && dedupKey.isNotEmpty) dedupKey,
+      ...extraDedupKeys.where((k) => k.isNotEmpty),
+    ];
+    if (allKeys.isNotEmpty) {
+      await _hydrateDispatchState(now);
+      for (final key in allKeys) {
+        if (_isAlreadySeen(key, now)) return false;
+      }
     }
     try {
-      await ensureLocalNotificationsReady();
       final channelId = resolveChannelId(category);
-      final channelName = switch (channelId) {
-        channelUrgentId => 'Alertas Urgentes',
-        channelAttentionId => 'Alertas de Atenção',
-        channelWeatherId => 'Mudanças no Tempo',
-        channelManagementId => 'Janelas de Manejo',
-        _ => 'Avisos Gerais',
-      };
-      final id = ((dedupKey?.isNotEmpty == true ? dedupKey : '$category|$title')
-              .hashCode) &
-          0x7fffffff;
-      await _local.show(
-        id: id,
-        title: title,
-        body: body,
-        payload: _allowedRoutes.contains(route) ? route : AppRoutes.alerts,
-        notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            channelId,
-            channelName,
-            importance: channelId == channelUrgentId
-                ? Importance.max
-                : (channelId == channelAttentionId || channelId == channelWeatherId
-                    ? Importance.high
-                    : Importance.defaultImportance),
-            priority: channelId == channelUrgentId
-                ? Priority.max
-                : Priority.high,
+      final safeRoute =
+          _allowedRoutes.contains(route) ? route : AppRoutes.alerts;
+      final override = _localShowOverride;
+      if (override != null) {
+        await override(
+          title: title,
+          body: body,
+          channelId: channelId,
+          route: safeRoute,
+        );
+      } else {
+        await ensureLocalNotificationsReady();
+        final channelName = switch (channelId) {
+          channelUrgentId => 'Alertas Urgentes',
+          channelAttentionId => 'Alertas de Atenção',
+          channelWeatherId => 'Mudanças no Tempo',
+          channelManagementId => 'Janelas de Manejo',
+          _ => 'Avisos Gerais',
+        };
+        final id =
+            ((dedupKey?.isNotEmpty == true ? dedupKey : '$category|$title')
+                    .hashCode) &
+                0x7fffffff;
+        await _local.show(
+          id: id,
+          title: title,
+          body: body,
+          payload: safeRoute,
+          notificationDetails: NotificationDetails(
+            android: AndroidNotificationDetails(
+              channelId,
+              channelName,
+              importance: channelId == channelUrgentId
+                  ? Importance.max
+                  : (channelId == channelAttentionId ||
+                          channelId == channelWeatherId
+                      ? Importance.high
+                      : Importance.defaultImportance),
+              priority: channelId == channelUrgentId
+                  ? Priority.max
+                  : Priority.high,
+            ),
+            iOS: const DarwinNotificationDetails(
+              presentAlert: true,
+              presentSound: true,
+            ),
           ),
-          iOS: const DarwinNotificationDetails(
-            presentAlert: true,
-            presentSound: true,
-          ),
-        ),
-      );
+        );
+      }
+      if (allKeys.isNotEmpty) {
+        for (final key in allKeys) {
+          _seenAlertTimestampsUtc[key] = now;
+        }
+        await _persistDispatchState(now);
+      }
       return true;
     } catch (error) {
       AppLogger.warn(
@@ -329,7 +493,8 @@ class PushNotificationService {
   }
 
   /// Avalia snapshot climatico + recomendacao agronomica e notifica localmente
-  /// com cooldown de 6h por categoria (nunca faz spam).
+  /// com deduplicacao e cooldown persistidos em SQLite (zero repeticao ao
+  /// fechar e reabrir o app, compartilhado com o WorkManager em background).
   Future<void> evaluateAndNotifyLocalConditions({
     required IntegratedWeatherSnapshot snapshot,
     required UserPreferencesModel prefs,
@@ -338,34 +503,54 @@ class PushNotificationService {
   }) async {
     if (kIsWeb || !prefs.notificationsEnabled) return;
     final now = (nowUtc ?? DateTime.now()).toUtc();
-    bool canSendCategory(String key) {
+    await _hydrateDispatchState(now);
+
+    bool isCategoryReady(String key, [Duration cooldown = _categoryCooldown]) {
       final last = _lastCategoryDispatchUtc[key];
-      if (last != null && now.difference(last) < const Duration(hours: 6)) {
+      if (last != null && now.difference(last) < cooldown) {
         return false;
       }
-      _lastCategoryDispatchUtc[key] = now;
       return true;
+    }
+
+    Future<void> markCategorySent(String key) async {
+      _lastCategoryDispatchUtc[key] = now;
+      await _persistDispatchState(now);
     }
 
     final cats = prefs.notificationCategories;
 
-    // 1. Alertas oficiais ativos (INMET / Defesa Civil)
+    // 1. Alertas oficiais ativos (INMET / Defesa Civil) — prioriza maior severidade
+    //    e NUNCA reenvia o mesmo alerta ao fechar/reabrir o aplicativo.
     if (cats.officialAlerts) {
-      final activeAlert = snapshot.officialAlerts
+      final activeAlerts = snapshot.officialAlerts
           .where((a) => !a.isExpiredAt(now) && !a.isFuture)
-          .firstOrNull;
-      if (activeAlert != null) {
-        final dedup = 'official_${activeAlert.id}';
-        if (!_seenAlertIds.contains(dedup) && canSendCategory('official')) {
-          await showLocalNotification(
-            title: '${activeAlert.issuerOrg}: ${activeAlert.event}',
-            body: prefs.simpleLanguageAlerts && activeAlert.instructions.isNotEmpty
-                ? activeAlert.instructions.first
-                : 'Aviso oficial ativo para ${snapshot.city}, ${snapshot.stateUf}.',
-            category: activeAlert.level >= 3 ? 'urgent' : 'attention',
-            route: AppRoutes.alerts,
-            dedupKey: dedup,
-          );
+          .toList()
+        ..sort((a, b) => b.level.compareTo(a.level));
+
+      for (final activeAlert in activeAlerts) {
+        final idKey = 'official_${activeAlert.id}';
+        final sigKey = buildOfficialAlertSignature(
+          activeAlert,
+          stateUf: snapshot.stateUf,
+        );
+        if (_isAlreadySeen(idKey, now) || _isAlreadySeen(sigKey, now)) {
+          continue;
+        }
+        final sent = await showLocalNotification(
+          title: '${activeAlert.issuerOrg}: ${activeAlert.event}',
+          body: prefs.simpleLanguageAlerts && activeAlert.instructions.isNotEmpty
+              ? activeAlert.instructions.first
+              : 'Aviso oficial ativo para ${snapshot.city}, ${snapshot.stateUf}.',
+          category: activeAlert.level >= 3 ? 'urgent' : 'attention',
+          route: AppRoutes.alerts,
+          dedupKey: idKey,
+          extraDedupKeys: [sigKey],
+          nowUtc: now,
+        );
+        if (sent) {
+          await markCategorySent('official');
+          break; // no maximo 1 alerta oficial por ciclo para nao poluir a barra
         }
       }
     }
@@ -377,48 +562,78 @@ class PushNotificationService {
           .where((s) => s.rainMm >= 2.0 || s.rainProbPct >= 75 || s.weatherCode >= 95)
           .firstOrNull;
       if (snapshot.lightningRisk.activeNow || snapshot.lightningRisk.upcomingSoon) {
-        if (canSendCategory('weather_storm')) {
-          await showLocalNotification(
+        if (isCategoryReady('weather_storm')) {
+          final sent = await showLocalNotification(
             title: 'Atenção: risco de tempestade em ${snapshot.city}',
             body: snapshot.lightningRisk.summary,
             category: 'urgent',
             route: AppRoutes.today,
-            dedupKey: 'storm_${snapshot.id}_${now.day}_${now.hour ~/ 4}',
+            dedupKey: 'storm_${snapshot.id}_${now.year}_${now.month}_${now.day}_${now.hour ~/ 4}',
+            nowUtc: now,
           );
+          if (sent) await markCategorySent('weather_storm');
         }
-      } else if (upcomingRainSlot != null && canSendCategory('weather_rain')) {
-        await showLocalNotification(
+      } else if (upcomingRainSlot != null && isCategoryReady('weather_rain')) {
+        final sent = await showLocalNotification(
           title: 'Chuva prevista em ${snapshot.city}',
           body:
               'Chance de ${upcomingRainSlot.rainProbPct}% por volta das ${upcomingRainSlot.hour24.toString().padLeft(2, '0')}h. Planeje pulverizações e colheita.',
           category: 'weather',
           route: AppRoutes.today,
-          dedupKey: 'rain_${snapshot.id}_${now.day}_${upcomingRainSlot.hour24}',
+          dedupKey: 'rain_${snapshot.id}_${now.year}_${now.month}_${now.day}_${upcomingRainSlot.hour24}',
+          nowUtc: now,
         );
+        if (sent) await markCategorySent('weather_rain');
       }
     }
 
     // 3. Janelas de manejo (irrigacao / pulverizacao ideal agora)
     if (cats.managementWindows && advisory != null) {
       if (advisory.irrigation.status == AdvisoryTemporalStatus.inProgress &&
-          canSendCategory('mgmt_irr')) {
-        await showLocalNotification(
+          isCategoryReady('mgmt_irr')) {
+        final sent = await showLocalNotification(
           title: 'Melhor hora para irrigar · ${snapshot.city}',
           body: '${advisory.irrigation.headline}. ${advisory.irrigation.plainReason}',
           category: 'management',
           route: AppRoutes.today,
-          dedupKey: 'irr_${snapshot.id}_${now.day}',
+          dedupKey: 'irr_${snapshot.id}_${now.year}_${now.month}_${now.day}',
+          nowUtc: now,
         );
+        if (sent) await markCategorySent('mgmt_irr');
       } else if (advisory.spraying.currentLevel == SpraySafetyLevel.ideal &&
-          canSendCategory('mgmt_spray')) {
-        await showLocalNotification(
+          isCategoryReady('mgmt_spray')) {
+        final sent = await showLocalNotification(
           title: 'Janela favorável para pulverizar · ${snapshot.city}',
           body:
               'Nota ${advisory.spraying.currentScore}/100 agora (ΔT Stull ${advisory.spraying.deltaTNowStullC.toStringAsFixed(1).replaceAll('.', ',')} °C).',
           category: 'management',
           route: AppRoutes.today,
-          dedupKey: 'spray_${snapshot.id}_${now.day}_${now.hour ~/ 4}',
+          dedupKey: 'spray_${snapshot.id}_${now.year}_${now.month}_${now.day}_${now.hour ~/ 4}',
+          nowUtc: now,
         );
+        if (sent) await markCategorySent('mgmt_spray');
+      }
+    }
+
+    // 4. Resumo diario matinal (06h–10h59 horario local, no maximo 1x por dia)
+    if (cats.dailySummary) {
+      final nowLocal = now.toLocal();
+      if (nowLocal.hour >= 6 &&
+          nowLocal.hour <= 10 &&
+          isCategoryReady('daily_summary', _dailySummaryCooldown)) {
+        final temp = snapshot.currentTempC.round();
+        final high = snapshot.highTempC.round();
+        final low = snapshot.lowTempC.round();
+        final sent = await showLocalNotification(
+          title: 'Resumo do dia · ${snapshot.city}',
+          body:
+              'Agora $temp°C (${snapshot.conditionText}). Máx $high° / Mín $low° · Chuva hoje ${snapshot.todayRainMm.toStringAsFixed(1).replaceAll('.', ',')} mm.',
+          category: 'general',
+          route: AppRoutes.today,
+          dedupKey: 'daily_${snapshot.id}_${nowLocal.year}_${nowLocal.month}_${nowLocal.day}',
+          nowUtc: now,
+        );
+        if (sent) await markCategorySent('daily_summary');
       }
     }
   }
@@ -486,9 +701,12 @@ class PushNotificationService {
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    final now = DateTime.now().toUtc();
     final dedupKey = (message.data['alertId'] ?? message.messageId ?? '').toString();
-    if (dedupKey.isNotEmpty && !_seenAlertIds.add(dedupKey)) return;
-    if (_seenAlertIds.length > 200) _seenAlertIds.clear();
+    if (dedupKey.isNotEmpty) {
+      await _hydrateDispatchState(now);
+      if (_isAlreadySeen(dedupKey, now)) return;
+    }
 
     final title = message.notification?.title ??
         (message.data['title'] ?? 'Manejo Certo').toString();
@@ -520,6 +738,10 @@ class PushNotificationService {
         iOS: const DarwinNotificationDetails(presentAlert: true, presentSound: true),
       ),
     );
+    if (dedupKey.isNotEmpty) {
+      _seenAlertTimestampsUtc[dedupKey] = now;
+      await _persistDispatchState(now);
+    }
   }
 
   Future<void> dispose() async {
@@ -531,7 +753,11 @@ class PushNotificationService {
 }
 
 final pushNotificationServiceProvider = Provider<PushNotificationService>((ref) {
-  final service = PushNotificationService(ref.watch(firebaseRuntimeProvider));
+  final db = ref.watch(appDatabaseProvider);
+  final service = PushNotificationService(
+    ref.watch(firebaseRuntimeProvider),
+    preferencesDao: db.preferencesDao,
+  );
   ref.onDispose(() => unawaited(service.dispose()));
   return service;
 });

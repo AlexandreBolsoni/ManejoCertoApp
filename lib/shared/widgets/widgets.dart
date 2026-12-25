@@ -6,6 +6,7 @@ export 'app_empty_state.dart';
 export 'app_icon.dart';
 export 'app_skeleton.dart';
 export 'app_update_sheet.dart';
+export 'notification_preferences_card.dart';
 export 'brand_logo.dart';
 export 'info_popover.dart';
 export 'locked_feature_card.dart';

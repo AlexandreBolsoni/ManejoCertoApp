@@ -41,7 +41,7 @@ object ManejoCertoWidgetRenderer {
     const val ACTION_CAROUSEL_SET_PAGE = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_SET_PAGE"
     const val EXTRA_CAROUSEL_TARGET_PAGE = "mc_carousel_target_page"
 
-    private const val CAROUSEL_PAGE_COUNT = 4
+    private const val CAROUSEL_PAGE_COUNT = 3
     private const val REFRESH_URI = "manejocerto://widget/refresh"
     private const val DEFAULT_HOME_URI = "manejocerto://widget/hoje"
     private const val DEFAULT_ALERTS_URI = "manejocerto://widget/alertas"
@@ -50,7 +50,6 @@ object ManejoCertoWidgetRenderer {
     private val CAROUSEL_TITLES = arrayOf(
         "Clima e Semana",
         "Próximas horas",
-        "Manejo e alertas",
         "Mercado agrícola",
     )
 
@@ -709,14 +708,14 @@ object ManejoCertoWidgetRenderer {
             visualStyle = visualStyle,
             iconKey = snapshot.conditionIcon,
             solarPhase = snapshot.solarPhase,
-            isMarket = page == 3,
+            isMarket = page == 2,
         )
 
         views.setImageViewResource(
             R.id.widget_status_dot,
-            if (page == 3 && !market.isOffline && market.items.isNotEmpty()) {
+            if (page == 2 && !market.isOffline && market.items.isNotEmpty()) {
                 R.drawable.widget_dot_active
-            } else if (page != 3 && isReady) {
+            } else if (page != 2 && isReady) {
                 R.drawable.widget_dot_active
             } else {
                 R.drawable.widget_dot_stale
@@ -724,23 +723,21 @@ object ManejoCertoWidgetRenderer {
         )
         views.setTextViewText(R.id.carousel_title, CAROUSEL_TITLES[page])
 
-        // Visibilidade das 4 paginas
+        // Visibilidade das 3 paginas (Clima | Horas | Mercado)
         val pageIds = intArrayOf(
             R.id.page_weather,
             R.id.page_hourly,
-            R.id.page_management,
             R.id.page_market,
         )
         for (i in pageIds.indices) {
             views.setViewVisibility(pageIds[i], if (i == page) View.VISIBLE else View.GONE)
         }
 
-        // 4 abas amplas (40dp) de toque direto na base (Clima | Horas | Manejo | Mercado)
+        // 3 abas amplas (34dp) de toque direto na base (Clima | Horas | Mercado)
         val tabIds = intArrayOf(
             R.id.carousel_tab_0,
             R.id.carousel_tab_1,
             R.id.carousel_tab_2,
-            R.id.carousel_tab_3,
         )
         for (i in tabIds.indices) {
             views.setInt(
@@ -755,7 +752,7 @@ object ManejoCertoWidgetRenderer {
             )
         }
 
-        // Pagina 0: Clima Atual + Semana
+        // Pagina 0: Clima Atual + Semana (anti-corte em alturas compactas)
         views.setImageViewResource(R.id.widget_condition_icon, resolveWeatherIcon(snapshot.conditionIcon))
         views.setTextViewText(R.id.widget_temp, snapshot.tempDisplay)
         views.setTextViewText(R.id.widget_condition, snapshot.conditionText)
@@ -765,6 +762,13 @@ object ManejoCertoWidgetRenderer {
             if (snapshot.highLowDisplay.isNotEmpty()) View.VISIBLE else View.GONE,
         )
         views.setTextViewText(R.id.widget_rain, snapshot.rainDisplay)
+        val weeklyTempIds = intArrayOf(
+            R.id.cw_0_temp,
+            R.id.cw_1_temp,
+            R.id.cw_2_temp,
+            R.id.cw_3_temp,
+            R.id.cw_4_temp,
+        )
         bindWeeklyStrip(
             views = views,
             weeklyItems = snapshot.weeklyItems,
@@ -782,18 +786,17 @@ object ManejoCertoWidgetRenderer {
                 R.id.cw_3_rain,
                 R.id.cw_4_rain,
             ),
-            tempIds = intArrayOf(
-                R.id.cw_0_temp,
-                R.id.cw_1_temp,
-                R.id.cw_2_temp,
-                R.id.cw_3_temp,
-                R.id.cw_4_temp,
-            ),
+            tempIds = weeklyTempIds,
         )
+        val showWeeklyRow = !constrainedHeight || heightDp >= 132f
+        val showWeeklyMinMax = !constrainedHeight || heightDp >= 156f
         views.setViewVisibility(
             R.id.carousel_weekly_row,
-            if (!constrainedHeight || heightDp >= 146f) View.VISIBLE else View.GONE,
+            if (showWeeklyRow) View.VISIBLE else View.GONE,
         )
+        for (id in weeklyTempIds) {
+            views.setViewVisibility(id, if (showWeeklyMinMax) View.VISIBLE else View.GONE)
+        }
 
         // Pagina 1: Proximas Horas
         bindHourlyStrip(
@@ -830,34 +833,25 @@ object ManejoCertoWidgetRenderer {
             ),
         )
 
-        // Pagina 2: Manejo & Alertas
-        val emptyHint = if (snapshot.status == "empty") "Abra o app" else "—"
-        views.setTextViewText(R.id.cm_irrigation, snapshot.irrigationWindow.ifBlank { emptyHint })
-        views.setTextViewText(R.id.cm_spraying, snapshot.sprayingWindow.ifBlank { emptyHint })
-        views.setTextViewText(R.id.cm_summary, snapshot.managementSummary)
-        views.setViewVisibility(
-            R.id.cm_summary,
-            if (!constrainedHeight || heightDp >= 142f) View.VISIBLE else View.GONE,
-        )
-
-        // Pagina 3: Mercado
+        // Pagina 2: Mercado (cartoes 2 linhas com variacao inline — sempre cabem sem corte)
         bindMarketGrid(
             views = views,
             items = market.items,
-            showChange = !constrainedHeight || heightDp >= 144f,
+            showChange = true,
             labelIds = intArrayOf(R.id.cmk_0_label, R.id.cmk_1_label, R.id.cmk_2_label, R.id.cmk_3_label),
             priceIds = intArrayOf(R.id.cmk_0_price, R.id.cmk_1_price, R.id.cmk_2_price, R.id.cmk_3_price),
             changeIds = intArrayOf(R.id.cmk_0_change, R.id.cmk_1_change, R.id.cmk_2_change, R.id.cmk_3_change),
         )
 
-        // Rodape e deep link contextual (Mercado na pag. 3, Hoje nas demais)
+        // Rodape e deep link contextual (Mercado na pag. 2, Hoje nas demais)
+        val rawUpdated = if (page == 2) market.lastUpdatedLabel else snapshot.lastUpdatedLabel
         views.setTextViewText(
             R.id.widget_updated,
-            if (page == 3) market.lastUpdatedLabel else snapshot.lastUpdatedLabel,
+            if (rawUpdated.isNotBlank()) "· $rawUpdated" else "",
         )
-        // Deep link contextual vinculado APENAS ao cabecalho ("Abrir ↗" e titulo)
-        // para que toques nas 4 abas (40dp) ou proximos a elas NUNCA abram o app por engano.
-        val deepLink = if (page == 3) market.deepLinkUri else snapshot.deepLinkUri
+        // Deep link contextual vinculado APENAS ao cabecalho ("Abrir ›" e titulo)
+        // para que toques nas 3 abas ou proximos a elas NUNCA abram o app por engano.
+        val deepLink = if (page == 2) market.deepLinkUri else snapshot.deepLinkUri
         val launchIntent = HomeWidgetLaunchIntent.getActivity(
             context,
             MainActivity::class.java,

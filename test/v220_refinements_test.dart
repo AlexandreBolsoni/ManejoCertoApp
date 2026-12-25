@@ -1,16 +1,20 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:manejo_certo/core/agronomy/crop_decision_engine.dart';
 import 'package:manejo_certo/core/agronomy/crop_knowledge_base.dart';
 import 'package:manejo_certo/core/agronomy/crop_models.dart';
+import 'package:manejo_certo/core/firebase/firebase_runtime.dart';
 import 'package:manejo_certo/core/home_widget/home_widget_bridge.dart';
 import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
 import 'package:manejo_certo/core/notifications/push_notification_service.dart';
 import 'package:manejo_certo/core/theme/theme.dart';
 import 'package:manejo_certo/core/update/app_update_service.dart';
+import 'package:manejo_certo/data/local/app_database.dart';
 import 'package:manejo_certo/data/models/account_models.dart';
+import 'package:manejo_certo/data/models/alert_models.dart';
 import 'package:manejo_certo/data/models/weather_models.dart';
 import 'package:manejo_certo/data/repositories/weather_repository.dart';
 import 'package:manejo_certo/shared/widgets/brand_logo.dart';
@@ -351,6 +355,152 @@ void main() {
       for (final style in WidgetVisualStyle.values) {
         expect(WidgetVisualStyle.fromStorage(style.storageKey), style);
       }
+    });
+
+    test('PushNotificationService gera assinatura semantica estavel para alertas oficiais (v2.22.2)', () {
+      final a1 = OfficialCivilDefenseAlert(
+        id: 'inmet-001',
+        event: 'Onda de Calor',
+        severity: 'Perigo',
+        level: 2,
+        startsAt: '25/12 12:00',
+        endsAt: '27/12 18:00',
+        issuerOrg: 'INMET',
+        risks: const ['Calor extremo'],
+        instructions: const ['Hidrate-se'],
+        source: 'INMET',
+        url: '',
+        states: const ['ES'],
+        endsAtUtc: DateTime.utc(2026, 12, 27, 18),
+      );
+      final a2 = OfficialCivilDefenseAlert(
+        id: 'inmet-999-regenerated',
+        event: '  onda   de calor ',
+        severity: 'Perigo',
+        level: 2,
+        startsAt: '25/12 12:00',
+        endsAt: '27/12 21:00',
+        issuerOrg: 'INMET',
+        risks: const ['Calor extremo'],
+        instructions: const ['Hidrate-se'],
+        source: 'INMET',
+        url: '',
+        states: const ['ES'],
+        endsAtUtc: DateTime.utc(2026, 12, 27, 21),
+      );
+      expect(
+        PushNotificationService.buildOfficialAlertSignature(a1),
+        PushNotificationService.buildOfficialAlertSignature(a2),
+      );
+    });
+
+    test('PushNotificationService persiste deduplicacao no Drift e nao repete alerta ao reabrir o app (v2.22.2)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final shownTitles = <String>[];
+      final nowUtc = DateTime.utc(2026, 12, 25, 19, 30);
+
+      final alert = OfficialCivilDefenseAlert(
+        id: 'inmet-heat-1',
+        event: 'Onda de Calor',
+        severity: 'Perigo',
+        level: 2,
+        startsAt: '25/12 12:00',
+        endsAt: '27/12 21:00',
+        issuerOrg: 'INMET',
+        risks: const ['Calor extremo'],
+        instructions: const ['Hidrate-se e evite exposição ao sol.'],
+        source: 'INMET',
+        url: '',
+        states: const ['ES'],
+        endsAtUtc: DateTime.utc(2026, 12, 27, 21),
+      );
+      final base = _buildTestSnapshot();
+      final snapWithAlert = IntegratedWeatherSnapshot(
+        id: base.id,
+        farmName: base.farmName,
+        city: base.city,
+        stateUf: base.stateUf,
+        latitude: base.latitude,
+        longitude: base.longitude,
+        syncedAtUtc: nowUtc,
+        forecastSource: base.forecastSource,
+        currentTempC: base.currentTempC,
+        feelsLikeC: base.feelsLikeC,
+        conditionText: base.conditionText,
+        conditionIcon: base.conditionIcon,
+        weatherCode: base.weatherCode,
+        isDay: base.isDay,
+        humidityPct: base.humidityPct,
+        dewPointC: base.dewPointC,
+        deltaTStullC: base.deltaTStullC,
+        pressureHpa: base.pressureHpa,
+        windSpeedKmh: base.windSpeedKmh,
+        windGustKmh: base.windGustKmh,
+        windDirectionDeg: base.windDirectionDeg,
+        windCardinal: base.windCardinal,
+        uvIndex: base.uvIndex,
+        visibilityKm: base.visibilityKm,
+        todayRainMm: base.todayRainMm,
+        tomorrowRainMm: base.tomorrowRainMm,
+        et0Mm: base.et0Mm,
+        sunriseTime: base.sunriseTime,
+        sunsetTime: base.sunsetTime,
+        highTempC: base.highTempC,
+        lowTempC: base.lowTempC,
+        hourlySlots: base.hourlySlots,
+        daily: base.daily,
+        inmetStation: base.inmetStation,
+        nearbyStations: base.nearbyStations,
+        anaHydro: base.anaHydro,
+        embrapa: base.embrapa,
+        triangulation: base.triangulation,
+        officialAlerts: [alert],
+        lightningRisk: base.lightningRisk,
+        providers: base.providers,
+      );
+
+      // 1a abertura do app: dispara a notificacao uma unica vez
+      final service1 = PushNotificationService(
+        FirebaseRuntime(),
+        preferencesDao: db.preferencesDao,
+        localShowOverride: ({
+          required title,
+          required body,
+          required channelId,
+          required route,
+        }) async {
+          shownTitles.add(title);
+        },
+      );
+      await service1.evaluateAndNotifyLocalConditions(
+        snapshot: snapWithAlert,
+        prefs: const UserPreferencesModel(notificationsEnabled: true),
+        nowUtc: nowUtc,
+      );
+      await service1.dispose();
+      expect(shownTitles, ['INMET: Onda de Calor']);
+
+      // 2a abertura do app (nova instancia em memoria, mesmo Drift): NAO pode repetir!
+      final service2 = PushNotificationService(
+        FirebaseRuntime(),
+        preferencesDao: db.preferencesDao,
+        localShowOverride: ({
+          required title,
+          required body,
+          required channelId,
+          required route,
+        }) async {
+          shownTitles.add(title);
+        },
+      );
+      await service2.evaluateAndNotifyLocalConditions(
+        snapshot: snapWithAlert,
+        prefs: const UserPreferencesModel(notificationsEnabled: true),
+        nowUtc: nowUtc.add(const Duration(minutes: 2)),
+      );
+      await service2.dispose();
+      expect(shownTitles.length, 1);
     });
   });
 }
