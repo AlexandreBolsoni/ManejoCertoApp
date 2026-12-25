@@ -569,15 +569,21 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
                 },
                 child: NightStarsLayer(
                   animate: !ecoPaused && showStars,
-                  showMoonGlow: !useShader ||
-                      atmo.condition == SkyWeatherCondition.cloudy,
+                  showMoon: atmo.solarPhase == SolarPhase.night,
+                  showMoonGlow: atmo.solarPhase == SolarPhase.night &&
+                      (!useShader ||
+                          atmo.condition == SkyWeatherCondition.cloudy),
                   moonDateUtc: DateTime.now().toUtc(),
                   targetFps: tier.starTargetFps,
-                  starVisibility:
-                      atmo.condition == SkyWeatherCondition.cloudy ? 0.20 : 1.0,
+                  starVisibility: atmo.solarPhase == SolarPhase.dusk
+                      ? 0.45
+                      : (atmo.condition == SkyWeatherCondition.cloudy
+                          ? 0.20
+                          : 1.0),
                   parallaxListenable: _parallaxBridge,
                   enableShootingStar:
                       tier.tier == AtmosphereQualityTier.high &&
+                      atmo.solarPhase == SolarPhase.night &&
                       atmo.condition == SkyWeatherCondition.clear,
                 ),
               ),

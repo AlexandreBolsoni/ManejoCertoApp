@@ -11,9 +11,10 @@
         android:id="@+id/widget_bg_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@drawable/widget_trad_cloud_sun"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
-        android:src="@drawable/widget_bg_atmo_cloud_sun" />
+        android:src="@android:color/transparent" />
 
     <ImageView
         android:layout_width="match_parent"

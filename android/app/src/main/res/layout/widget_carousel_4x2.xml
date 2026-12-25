@@ -7,14 +7,15 @@
     android:background="@drawable/widget_bg_frame_mask"
     android:clipToOutline="true">
 
-    <!-- Fundo atmosferico identico ao aplicativo (OS-2026-02) -->
+    <!-- Fundo configuravel: Tradicional Limpo (padrao), Atmosferico Sutil ou Cartao Neutro -->
     <ImageView
         android:id="@+id/widget_bg_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@drawable/widget_trad_cloud_sun"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
-        android:src="@drawable/widget_bg_atmo_cloud_sun" />
+        android:src="@android:color/transparent" />
 
     <!-- Borda sutil de vidro -->
     <ImageView

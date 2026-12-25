@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cartao Neutro Minimalista: superficie grafite sobria com contraste maximo -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#111824"
+        android:centerColor="#16202F"
+        android:endColor="#1D2A3D"
+        android:type="linear" />
+</shape>

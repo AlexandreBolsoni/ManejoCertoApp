@@ -338,7 +338,6 @@ class _SkyCelestialPainter extends CustomPainter {
 
   // Paints reutilizaveis reduzem alocacao por frame (OS-2.1)
   final Paint _reusableFillPaint = Paint()..style = PaintingStyle.fill;
-  final Path _reusableRayPath = Path();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -498,43 +497,19 @@ class _SkyCelestialPainter extends CustomPainter {
       ).createShader(Rect.fromCircle(center: center, radius: outerHaloR));
     canvas.drawCircle(center, outerHaloR, _reusableFillPaint);
 
-    // 10 raios solares suaves rotacionando lentamente
-    const rayCount = 10;
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(t * 0.07);
-    for (var i = 0; i < rayCount; i++) {
-      final isLong = i.isEven;
-      final rayLen = discR * (isLong ? 3.3 : 2.4) * pulse;
-      final halfAngle = isLong ? 0.13 : 0.095;
-      final baseAngle = (i / rayCount) * 2 * math.pi;
-
-      _reusableRayPath
-        ..reset()
-        ..moveTo(
-          math.cos(baseAngle - halfAngle) * (discR * 0.72),
-          math.sin(baseAngle - halfAngle) * (discR * 0.72),
-        )
-        ..lineTo(
-          math.cos(baseAngle) * rayLen,
-          math.sin(baseAngle) * rayLen,
-        )
-        ..lineTo(
-          math.cos(baseAngle + halfAngle) * (discR * 0.72),
-          math.sin(baseAngle + halfAngle) * (discR * 0.72),
-        )
-        ..close();
-
-      _reusableFillPaint.shader = RadialGradient(
+    // Dispersao atmosferica natural (sem triangulos/pontas artificiais de desenho)
+    final scatterR = discR * (crispDisc ? 3.2 : 2.9) * pulse;
+    _reusableFillPaint
+      ..maskFilter = null
+      ..shader = RadialGradient(
         colors: [
-          warmTint.withValues(alpha: (isLong ? 0.34 : 0.22) * visibility),
+          warmTint.withValues(alpha: 0.32 * visibility),
+          sunColor.withValues(alpha: 0.14 * visibility),
           warmTint.withValues(alpha: 0.0),
         ],
-        stops: const [0.0, 1.0],
-      ).createShader(Rect.fromCircle(center: Offset.zero, radius: rayLen));
-      canvas.drawPath(_reusableRayPath, _reusableFillPaint);
-    }
-    canvas.restore();
+        stops: const [0.0, 0.48, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: scatterR));
+    canvas.drawCircle(center, scatterR, _reusableFillPaint);
 
     // Corona intermediaria luminosa (fade para alpha 0.0 da cor solar!)
     final coronaR = discR * 1.65 * pulse;

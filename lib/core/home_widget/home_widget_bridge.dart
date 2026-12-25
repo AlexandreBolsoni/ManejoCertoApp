@@ -10,6 +10,38 @@ import 'home_widget_adapter_stub.dart'
 import 'widget_deep_link.dart';
 import 'widget_snapshot.dart';
 
+/// Estilo visual dos widgets na tela inicial Android (OS-2026-03).
+enum WidgetVisualStyle {
+  traditional(
+    'traditional',
+    'Tradicional',
+    'Gradiente climático limpo de alto contraste (estilo Apple Weather), sem desenhos distraindo a leitura.',
+  ),
+  atmospheric(
+    'atmospheric',
+    'Atmosférico',
+    'Cenas climáticas sutis geradas pelo motor do aplicativo conforme a fase solar e o tempo atual.',
+  ),
+  neutral(
+    'neutral',
+    'Neutro',
+    'Cartão grafite minimalista com contraste máximo para combinar discretamente com qualquer papel de parede.',
+  );
+
+  const WidgetVisualStyle(this.storageKey, this.label, this.description);
+
+  final String storageKey;
+  final String label;
+  final String description;
+
+  static WidgetVisualStyle fromStorage(String? raw) {
+    return WidgetVisualStyle.values.firstWhere(
+      (item) => item.storageKey == raw,
+      orElse: () => WidgetVisualStyle.traditional,
+    );
+  }
+}
+
 /// Platform abstraction over `home_widget` so the bridge stays fully unit-testable.
 abstract class HomeWidgetPlatformAdapter {
   Future<bool?> saveWidgetData<T>(String key, T? value);
@@ -32,6 +64,7 @@ class HomeWidgetBridge {
 
   static const String snapshotStorageKey = 'mc_widget_snapshot_v1';
   static const String marketSnapshotStorageKey = 'mc_widget_market_v1';
+  static const String widgetStyleStorageKey = 'mc_widget_style_v1';
   static const String qualifiedCompactAndroidProvider =
       'br.app.manejocerto.manejo_certo.ManejoCertoCompactWidgetProvider';
   static const String qualifiedExpandedAndroidProvider =
@@ -105,6 +138,25 @@ class HomeWidgetBridge {
       AppLogger.warn(
         'HomeWidget',
         'Falha ao salvar snapshot de mercado do widget (${error.code}).',
+        error: error,
+      );
+    }
+  }
+
+  Future<void> saveWidgetStyle(WidgetVisualStyle style) async {
+    if (!_isSupportedPlatform) return;
+    try {
+      await _adapter.saveWidgetData<String>(
+        widgetStyleStorageKey,
+        style.storageKey,
+      );
+      await updateWidgets();
+    } on MissingPluginException {
+      // Ignore on unsupported hosts/tests.
+    } on PlatformException catch (error) {
+      AppLogger.warn(
+        'HomeWidget',
+        'Falha ao salvar estilo visual dos widgets (${error.code}).',
         error: error,
       );
     }

@@ -29,7 +29,12 @@ import org.json.JSONObject
 object ManejoCertoWidgetRenderer {
     private const val SNAPSHOT_KEY = "mc_widget_snapshot_v1"
     private const val MARKET_SNAPSHOT_KEY = "mc_widget_market_v1"
+    private const val WIDGET_STYLE_KEY = "mc_widget_style_v1"
     private const val CAROUSEL_PAGE_PREFIX = "mc_widget_carousel_page_"
+
+    private const val STYLE_TRADITIONAL = "traditional"
+    private const val STYLE_ATMOSPHERIC = "atmospheric"
+    private const val STYLE_NEUTRAL = "neutral"
 
     const val ACTION_CAROUSEL_PREV = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_PREV"
     const val ACTION_CAROUSEL_NEXT = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_NEXT"
@@ -76,6 +81,7 @@ object ManejoCertoWidgetRenderer {
         defaultPreset: PresetLayout,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
@@ -85,6 +91,7 @@ object ManejoCertoWidgetRenderer {
                     heightDp = heightDp,
                     defaultPreset = defaultPreset,
                     snapshot = snapshot,
+                    visualStyle = visualStyle,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -100,6 +107,7 @@ object ManejoCertoWidgetRenderer {
         defaultPreset: PresetLayout,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
             buildStandardViews(
                 context = context,
@@ -107,6 +115,7 @@ object ManejoCertoWidgetRenderer {
                 heightDp = heightDp,
                 defaultPreset = defaultPreset,
                 snapshot = snapshot,
+                visualStyle = visualStyle,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -123,10 +132,16 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildResponsiveRemoteViews(options) { _, heightDp ->
-                buildHourlyViews(context = context, heightDp = heightDp, snapshot = snapshot)
+                buildHourlyViews(
+                    context = context,
+                    heightDp = heightDp,
+                    snapshot = snapshot,
+                    visualStyle = visualStyle,
+                )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -140,8 +155,14 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         val views = buildResponsiveRemoteViews(options) { _, heightDp ->
-            buildHourlyViews(context = context, heightDp = heightDp, snapshot = snapshot)
+            buildHourlyViews(
+                context = context,
+                heightDp = heightDp,
+                snapshot = snapshot,
+                visualStyle = visualStyle,
+            )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
@@ -157,10 +178,16 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildResponsiveRemoteViews(options) { _, heightDp ->
-                buildMarketViews(context = context, heightDp = heightDp, market = market)
+                buildMarketViews(
+                    context = context,
+                    heightDp = heightDp,
+                    market = market,
+                    visualStyle = visualStyle,
+                )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -174,14 +201,20 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         val views = buildResponsiveRemoteViews(options) { _, heightDp ->
-            buildMarketViews(context = context, heightDp = heightDp, market = market)
+            buildMarketViews(
+                context = context,
+                heightDp = heightDp,
+                market = market,
+                visualStyle = visualStyle,
+            )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
     // -------------------------------------------------------------------------
-    // Widget Carrossel Interativo (4 paginas com botoes ‹ / ›)
+    // Widget Carrossel Interativo (4 paginas com abas 40dp)
     // -------------------------------------------------------------------------
 
     fun updateCarouselAll(
@@ -192,6 +225,7 @@ object ManejoCertoWidgetRenderer {
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         for (appWidgetId in appWidgetIds) {
             val page = readCarouselPage(widgetData, appWidgetId)
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
@@ -203,6 +237,7 @@ object ManejoCertoWidgetRenderer {
                     heightDp = heightDp,
                     snapshot = snapshot,
                     market = market,
+                    visualStyle = visualStyle,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -219,6 +254,7 @@ object ManejoCertoWidgetRenderer {
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
+        val visualStyle = readVisualStyle(widgetData)
         val page = (forcedPage ?: readCarouselPage(widgetData, appWidgetId))
             .coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
         val views = buildResponsiveRemoteViews(options) { _, heightDp ->
@@ -229,6 +265,7 @@ object ManejoCertoWidgetRenderer {
                 heightDp = heightDp,
                 snapshot = snapshot,
                 market = market,
+                visualStyle = visualStyle,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -354,6 +391,7 @@ object ManejoCertoWidgetRenderer {
         heightDp: Float,
         defaultPreset: PresetLayout,
         snapshot: WidgetSnapshotPayload,
+        visualStyle: String,
     ): RemoteViews {
         val layoutRes = resolveStandardLayoutRes(widthDp, heightDp, defaultPreset)
         val views = RemoteViews(context.packageName, layoutRes)
@@ -363,11 +401,12 @@ object ManejoCertoWidgetRenderer {
         val isStaleOrOffline = snapshot.status == "stale" || snapshot.isOffline
         val constrainedHeight = heightDp > 0f
 
-        // Cena climatica dinamica
-        // Fundo atmosferico real (quadro estatico identico ao motor OS-2026-02 do app)
-        views.setImageViewResource(
-            R.id.widget_bg_image,
-            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase),
+        applyWidgetBackdrop(
+            views = views,
+            visualStyle = visualStyle,
+            iconKey = snapshot.conditionIcon,
+            solarPhase = snapshot.solarPhase,
+            isMarket = false,
         )
 
         // Cabecalho comum a todos os layouts padrao
@@ -543,15 +582,18 @@ object ManejoCertoWidgetRenderer {
         context: Context,
         heightDp: Float,
         snapshot: WidgetSnapshotPayload,
+        visualStyle: String,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_hourly_4x2)
         val isReady = snapshot.status == "ready"
         val showRain = heightDp <= 0f || heightDp >= 112f
 
-        // Fundo atmosferico real (quadro estatico identico ao motor OS-2026-02 do app)
-        views.setImageViewResource(
-            R.id.widget_bg_image,
-            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase),
+        applyWidgetBackdrop(
+            views = views,
+            visualStyle = visualStyle,
+            iconKey = snapshot.conditionIcon,
+            solarPhase = snapshot.solarPhase,
+            isMarket = false,
         )
         views.setImageViewResource(
             R.id.widget_status_dot,
@@ -616,9 +658,18 @@ object ManejoCertoWidgetRenderer {
         context: Context,
         heightDp: Float,
         market: WidgetMarketPayload,
+        visualStyle: String,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_market_4x2)
         val showChange = heightDp <= 0f || heightDp >= 120f
+
+        applyWidgetBackdrop(
+            views = views,
+            visualStyle = visualStyle,
+            iconKey = "cloudSun",
+            solarPhase = "day",
+            isMarket = true,
+        )
 
         views.setTextViewText(R.id.m_updated, market.lastUpdatedLabel)
         bindMarketGrid(
@@ -646,19 +697,20 @@ object ManejoCertoWidgetRenderer {
         heightDp: Float,
         snapshot: WidgetSnapshotPayload,
         market: WidgetMarketPayload,
+        visualStyle: String,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_carousel_4x2)
         val page = activePage.coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
         val isReady = snapshot.status == "ready"
         val constrainedHeight = heightDp > 0f
 
-        // Fundo real identico ao app (OS-2026-02) nas paginas 0..2 e cena Mercado na pag. 3.
-        val backdropRes = if (page == 3) {
-            R.drawable.widget_scene_market
-        } else {
-            resolveAtmosphereBackdrop(snapshot.conditionIcon, snapshot.solarPhase)
-        }
-        views.setImageViewResource(R.id.widget_bg_image, backdropRes)
+        applyWidgetBackdrop(
+            views = views,
+            visualStyle = visualStyle,
+            iconKey = snapshot.conditionIcon,
+            solarPhase = snapshot.solarPhase,
+            isMarket = page == 3,
+        )
 
         views.setImageViewResource(
             R.id.widget_status_dot,
@@ -913,6 +965,86 @@ object ManejoCertoWidgetRenderer {
                 views.setTextViewText(changeIds[i], "")
                 views.setViewVisibility(changeIds[i], View.GONE)
             }
+        }
+    }
+
+    private fun readVisualStyle(widgetData: SharedPreferences): String {
+        return when (widgetData.getString(WIDGET_STYLE_KEY, STYLE_TRADITIONAL)) {
+            STYLE_ATMOSPHERIC -> STYLE_ATMOSPHERIC
+            STYLE_NEUTRAL -> STYLE_NEUTRAL
+            else -> STYLE_TRADITIONAL
+        }
+    }
+
+    /**
+     * Aplica o estilo visual escolhido nas Preferencias (OS-2026-03):
+     * - `traditional` (padrao): gradientes climaticos limpos estilo Apple Weather, contraste AAA;
+     * - `atmospheric`: quadros estaticos limpos do motor atmosferico sem costura `atan2`;
+     * - `neutral`: cartao grafite minimalista sobrio para qualquer papel de parede.
+     */
+    private fun applyWidgetBackdrop(
+        views: RemoteViews,
+        visualStyle: String,
+        iconKey: String,
+        solarPhase: String,
+        isMarket: Boolean,
+    ) {
+        when (visualStyle) {
+            STYLE_NEUTRAL -> {
+                views.setInt(R.id.widget_bg_image, "setBackgroundResource", R.drawable.widget_neutral_dark)
+                views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
+            }
+            STYLE_ATMOSPHERIC -> {
+                if (isMarket) {
+                    views.setInt(R.id.widget_bg_image, "setBackgroundResource", R.drawable.widget_trad_market)
+                    views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
+                } else {
+                    views.setInt(R.id.widget_bg_image, "setBackgroundResource", 0)
+                    views.setImageViewResource(
+                        R.id.widget_bg_image,
+                        resolveAtmosphereBackdrop(iconKey, solarPhase),
+                    )
+                }
+            }
+            else -> {
+                val gradRes = if (isMarket) {
+                    R.drawable.widget_trad_market
+                } else {
+                    resolveTraditionalBackdrop(iconKey, solarPhase)
+                }
+                views.setInt(R.id.widget_bg_image, "setBackgroundResource", gradRes)
+                views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
+            }
+        }
+    }
+
+    private fun resolveTraditionalBackdrop(iconKey: String, solarPhase: String): Int {
+        val phase = solarPhase.ifBlank {
+            if (iconKey == "moon" || iconKey == "cloudMoon") "night" else "day"
+        }
+        if (iconKey == "storm") {
+            return if (phase == "dawn" || phase == "dusk") {
+                R.drawable.widget_trad_dusk_storm
+            } else {
+                R.drawable.widget_trad_storm
+            }
+        }
+        if (iconKey == "rain") return R.drawable.widget_trad_rain
+        if (iconKey == "fog") return R.drawable.widget_trad_fog
+        if (phase == "night" || iconKey == "moon" || iconKey == "cloudMoon") {
+            return if (iconKey == "moon") {
+                R.drawable.widget_trad_night
+            } else {
+                R.drawable.widget_trad_night_cloud
+            }
+        }
+        if (iconKey == "cloud") return R.drawable.widget_trad_cloudy
+        if (phase == "dawn") return R.drawable.widget_trad_dawn
+        if (phase == "dusk") return R.drawable.widget_trad_dusk
+        return when (iconKey) {
+            "sun" -> R.drawable.widget_trad_sun
+            "cloudSun" -> R.drawable.widget_trad_cloud_sun
+            else -> R.drawable.widget_trad_cloud_sun
         }
     }
 

@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:manejo_certo/core/agronomy/crop_decision_engine.dart';
 import 'package:manejo_certo/core/agronomy/crop_knowledge_base.dart';
 import 'package:manejo_certo/core/agronomy/crop_models.dart';
+import 'package:manejo_certo/core/home_widget/home_widget_bridge.dart';
 import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
 import 'package:manejo_certo/core/notifications/push_notification_service.dart';
@@ -321,6 +322,7 @@ void main() {
 
     test('AppUpdateService compara versoes, valida allowlist e extrai SHA-256', () {
       expect(AppUpdateService.compareVersions('v2.23.0', '2.22.0'), greaterThan(0));
+      expect(AppUpdateService.compareVersions('2.22.1', '2.22.0'), greaterThan(0));
       expect(AppUpdateService.compareVersions('2.22.0', '2.22.0'), 0);
       expect(AppUpdateService.compareVersions('v2.21.5', '2.22.0'), lessThan(0));
       expect(
@@ -339,6 +341,16 @@ void main() {
         ),
         '0840ecc917b957ed50e889a0e15c667ad130aefe20192b59633760577a06738d',
       );
+    });
+
+    test('WidgetVisualStyle usa Tradicional como padrao e preserva round-trip (v2.22.1)', () {
+      expect(WidgetVisualStyle.fromStorage(null), WidgetVisualStyle.traditional);
+      expect(WidgetVisualStyle.fromStorage('desconhecido'), WidgetVisualStyle.traditional);
+      expect(WidgetVisualStyle.fromStorage('atmospheric'), WidgetVisualStyle.atmospheric);
+      expect(WidgetVisualStyle.fromStorage('neutral'), WidgetVisualStyle.neutral);
+      for (final style in WidgetVisualStyle.values) {
+        expect(WidgetVisualStyle.fromStorage(style.storageKey), style);
+      }
     });
   });
 }

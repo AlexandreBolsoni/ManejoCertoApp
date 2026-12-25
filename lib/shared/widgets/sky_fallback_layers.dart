@@ -54,6 +54,7 @@ class NightStarsLayer extends StatefulWidget {
     required this.animate,
     required this.showMoonGlow,
     required this.moonDateUtc,
+    this.showMoon = true,
     this.enableShootingStar = false,
     this.targetFps = 20,
     this.starVisibility = 1.0,
@@ -61,6 +62,7 @@ class NightStarsLayer extends StatefulWidget {
   });
 
   final bool animate;
+  final bool showMoon;
   final bool showMoonGlow;
   final DateTime moonDateUtc;
   final bool enableShootingStar;
@@ -176,6 +178,7 @@ class _NightStarsLayerState extends State<NightStarsLayer>
       cycleSecGetter: () => widget.animate ? _cycleSec : 0.0,
       parallaxGetter: () => widget.parallaxListenable?.value ?? Offset.zero,
       isAnimated: widget.animate,
+      showMoon: widget.showMoon,
       showMoonGlow: widget.showMoonGlow,
       moonPhaseFraction: phase.phaseFraction,
       starVisibility: widget.starVisibility,
@@ -200,6 +203,7 @@ class _NightStarsPainter extends CustomPainter {
     required this.cycleSecGetter,
     required this.parallaxGetter,
     required this.isAnimated,
+    required this.showMoon,
     required this.showMoonGlow,
     required this.moonPhaseFraction,
     required this.starVisibility,
@@ -209,6 +213,7 @@ class _NightStarsPainter extends CustomPainter {
   final double Function() cycleSecGetter;
   final Offset Function() parallaxGetter;
   final bool isAnimated;
+  final bool showMoon;
   final bool showMoonGlow;
   final double moonPhaseFraction;
   final double starVisibility;
@@ -221,7 +226,7 @@ class _NightStarsPainter extends CustomPainter {
       size.width * 0.80 + p.dx * 6.5,
       size.height * 0.14 + p.dy * 4.0,
     );
-    if (showMoonGlow) {
+    if (showMoon && showMoonGlow) {
       final radius = math.min(size.width, size.height) * 0.34;
       final glowPaint = Paint()
         ..shader = const RadialGradient(
@@ -235,10 +240,24 @@ class _NightStarsPainter extends CustomPainter {
       canvas.drawCircle(moonCenter, radius, glowPaint);
     }
 
-    // Disco lunar discreto com a fase sinodica real (projecao eliptica exata)
-    const moonR = 17.5;
+    // Disco lunar suave com fase sinodica real (somente a noite, sem aspecto metalico)
+    const moonR = 16.5;
     final illum = (1 - math.cos(moonPhaseFraction * 2 * math.pi)) / 2;
-    if (illum > 0.05) {
+    if (showMoon && illum > 0.05) {
+      // Halo imediato suave ao redor da lua
+      canvas.drawCircle(
+        moonCenter,
+        moonR * 2.4,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [
+              Color(0x42DBEAFE),
+              Color(0x1493C5FD),
+              Color(0x0093C5FD),
+            ],
+            stops: [0.0, 0.48, 1.0],
+          ).createShader(Rect.fromCircle(center: moonCenter, radius: moonR * 2.4)),
+      );
       final circleRect = Rect.fromCircle(center: moonCenter, radius: moonR);
       final clip = Path()..addOval(circleRect);
       canvas.save();
@@ -246,7 +265,7 @@ class _NightStarsPainter extends CustomPainter {
       canvas.drawCircle(
         moonCenter,
         moonR,
-        Paint()..color = const Color(0xC0091224),
+        Paint()..color = const Color(0x660B1528),
       );
       final litPath = MoonPhaseWidget.buildLitPath(
         moonCenter,
@@ -257,12 +276,13 @@ class _NightStarsPainter extends CustomPainter {
         canvas.drawPath(
           litPath,
           Paint()
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.7)
             ..shader = const RadialGradient(
-              center: Alignment(-0.25, -0.25),
+              center: Alignment(-0.22, -0.22),
               colors: [
-                Color(0xE6F8FAFC),
-                Color(0xCCDBEAFE),
-                Color(0x9A94A3B8),
+                Color(0xF2FFFDF7),
+                Color(0xDDE2ECFA),
+                Color(0xB8B8C9DF),
               ],
             ).createShader(circleRect),
         );
@@ -324,6 +344,7 @@ class _NightStarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _NightStarsPainter oldDelegate) =>
+      oldDelegate.showMoon != showMoon ||
       oldDelegate.showMoonGlow != showMoonGlow ||
       oldDelegate.moonPhaseFraction != moonPhaseFraction ||
       oldDelegate.starVisibility != starVisibility ||

@@ -141,24 +141,29 @@ void main() {
 
   float crepuscular = 0.0;
   if (uRayStrength > 0.005) {
-    float angle = atan(sunVec.y, sunVec.x);
-    float rayNoiseA = valueNoise(vec2(angle * 4.2 + uTime * 0.032, 1.3));
-    float rayNoiseB = valueNoise(vec2(angle * 8.4 - uTime * 0.022, 4.7));
-    float rayMask = smoothstep(0.36, 0.84, rayNoiseA * 0.62 + rayNoiseB * 0.38);
-    float rayReach = exp(-sunDist * 1.35) * smoothstep(0.03, 0.16, sunDist);
+    // Amostragem periodica continua no circulo unitario (sem atan2 -> zero costura horizontal!)
+    vec2 rayDir = normalize(sunVec + vec2(1e-5, 0.0));
+    float cA = cos(uTime * 0.022);
+    float sA = sin(uTime * 0.022);
+    vec2 rotDirA = mat2(cA, -sA, sA, cA) * rayDir;
+    vec2 rotDirB = mat2(cA, sA, -sA, cA) * rayDir;
+    float rayNoiseA = valueNoise(rotDirA * 2.3 + vec2(1.3, 2.7));
+    float rayNoiseB = valueNoise(rotDirB * 4.5 + vec2(4.7, 1.9));
+    float rayMask = smoothstep(0.42, 0.86, rayNoiseA * 0.64 + rayNoiseB * 0.36);
+    float rayReach = exp(-sunDist * 1.65) * smoothstep(0.04, 0.22, sunDist);
     crepuscular = rayMask * rayReach * uRayStrength;
   }
 
   float skyClearFactor = clamp(1.0 - uCloudCoverage * 0.72, 0.18, 1.0);
   float sunMixFactor = clamp(
-    (sunHalo * 0.46 * (0.45 + 0.55 * skyClearFactor) +
+    (sunHalo * 0.44 * (0.45 + 0.55 * skyClearFactor) +
       sunAureole * 0.28 +
-      crepuscular * 0.66) * uSunIntensity,
+      crepuscular * 0.42) * uSunIntensity,
     0.0,
     0.82
   );
   vec3 col = mix(sky, uSunColor, sunMixFactor);
-  col += uSunColor * (sunCore * 0.58 * skyClearFactor + crepuscular * 0.18) * uSunIntensity;
+  col += uSunColor * (sunCore * 0.54 * skyClearFactor + crepuscular * 0.12) * uSunIntensity;
 
   // 4. Nuvens volumetricas em 2 camadas
   if (uCloudDensity > 0.01) {

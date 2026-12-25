@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router/app_routes.dart';
+import '../../../core/home_widget/home_widget_bridge.dart';
 import '../../../core/network/network.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/theme.dart';
@@ -368,6 +369,8 @@ class AccountHubScreen extends ConsumerWidget {
                           savePrefs(prefs.copyWith(simpleLanguageAlerts: v)),
                     ),
                     const Divider(height: 20),
+                    const _WidgetVisualStyleSection(),
+                    const Divider(height: 20),
                     const _AnimationAccessibilitySection(),
                   ],
                 ),
@@ -731,6 +734,60 @@ class _QuickShortcutTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WidgetVisualStyleSection extends ConsumerWidget {
+  const _WidgetVisualStyleSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mc = context.mcColors;
+    final style = ref.watch(widgetVisualStyleProvider);
+    final controller = ref.read(widgetVisualStyleProvider.notifier);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Aparência dos widgets na tela inicial',
+          style: context.mcText.titleSmall?.copyWith(
+            color: mc.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          style.description,
+          style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<WidgetVisualStyle>(
+            showSelectedIcon: false,
+            segments: WidgetVisualStyle.values
+                .map(
+                  (item) => ButtonSegment<WidgetVisualStyle>(
+                    value: item,
+                    label: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList(growable: false),
+            selected: {style},
+            onSelectionChanged: (selected) {
+              if (selected.isNotEmpty) {
+                controller.setStyle(selected.first);
+              }
+            },
+          ),
+        ),
+      ],
     );
   }
 }

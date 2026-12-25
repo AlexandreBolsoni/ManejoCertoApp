@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.22.0-15803D?style=flat-square" alt="Versão v2.22.0" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.22.1-15803D?style=flat-square" alt="Versão v2.22.1" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,12 +23,13 @@
 
 ---
 
-## Download Direto (Android) — `v2.22.0`
+## Download Direto (Android) — `v2.22.1`
 
 > **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk` · última release publicada)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.22.0`** (99 testes validados · `flutter analyze` com 0 alertas).
+- **Versão atual na branch `main`:** **`v2.22.1`** (100 testes validados · `flutter analyze` com 0 alertas).
+- **Novidade da `v2.22.1` (`OS-2026-03`):** widgets com estilo configurável em **Preferências** (**Tradicional Limpo** estilo Apple Weather como padrão, **Atmosférico Sutil** sem costura `atan2` e sem lua duplicada no entardecer, e **Cartão Neutro** minimalista), além de 7 previews atualizados no seletor Android/Xiaomi e correção da costura solar dentro do app.
 - **Autoatualização dentro do app (a partir da `v2.22.0`):** o aplicativo compara automaticamente a versão instalada com a última release do GitHub, baixa o APK com barra de progresso, valida o SHA-256 e abre o instalador oficial do Android direto pelo app (também disponível em **Mais → Versão e Atualização**).
 - Sempre que uma nova tag `v*` é publicada no GitHub Releases, o botão verde acima atualiza automaticamente o número da versão e o link direto do APK — sem versionar binários pesados no Git.
 

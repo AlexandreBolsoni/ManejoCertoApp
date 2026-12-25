@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/home_widget/home_widget_bridge.dart';
 import '../../core/theme/solar_cycle.dart';
 import '../../core/theme/weather_atmosphere.dart';
 import '../../core/utils/app_logger.dart';
@@ -40,6 +41,7 @@ class DevicePreferencesRepository {
   static const String _animationComfortKey = 'animation_comfort_mode_v1';
   static const String _disableLightningFlashesKey =
       'disable_lightning_flashes_v1';
+  static const String _widgetVisualStyleKey = 'widget_visual_style_v1';
 
   final AppDatabase _db;
 
@@ -179,6 +181,31 @@ class DevicePreferencesRepository {
       valueJson: jsonEncode(disabled),
     );
   }
+
+  Future<WidgetVisualStyle> readWidgetVisualStyle() async {
+    try {
+      final row =
+          await _db.preferencesDao.getEntry(_scope, _widgetVisualStyleKey);
+      if (row == null) return WidgetVisualStyle.traditional;
+      final decoded = jsonDecode(row.valueJson);
+      return WidgetVisualStyle.fromStorage(decoded is String ? decoded : null);
+    } catch (e) {
+      AppLogger.warn(
+        'DevicePrefs',
+        'Falha ao ler estilo visual dos widgets',
+        error: e,
+      );
+      return WidgetVisualStyle.traditional;
+    }
+  }
+
+  Future<void> saveWidgetVisualStyle(WidgetVisualStyle style) async {
+    await _db.preferencesDao.upsertEntry(
+      scope: _scope,
+      key: _widgetVisualStyleKey,
+      valueJson: jsonEncode(style.storageKey),
+    );
+  }
 }
 
 /// Controller reativo das preferencias de conforto/acessibilidade atmosferica (OS-2.8).
@@ -219,6 +246,36 @@ class AtmosphereAccessibilityController
 final atmosphereAccessibilityProvider = NotifierProvider<
     AtmosphereAccessibilityController, AtmosphereAccessibilitySettings>(
   AtmosphereAccessibilityController.new,
+);
+
+/// Controller reativo do estilo visual dos widgets Android (OS-2026-03).
+class WidgetVisualStyleController extends Notifier<WidgetVisualStyle> {
+  @override
+  WidgetVisualStyle build() {
+    Future.microtask(_hydrate);
+    return WidgetVisualStyle.traditional;
+  }
+
+  Future<void> _hydrate() async {
+    final repo = ref.read(devicePreferencesRepositoryProvider);
+    final style = await repo.readWidgetVisualStyle();
+    if (!ref.mounted) return;
+    state = style;
+    await ref.read(homeWidgetBridgeProvider).saveWidgetStyle(style);
+  }
+
+  Future<void> setStyle(WidgetVisualStyle style) async {
+    state = style;
+    await ref
+        .read(devicePreferencesRepositoryProvider)
+        .saveWidgetVisualStyle(style);
+    await ref.read(homeWidgetBridgeProvider).saveWidgetStyle(style);
+  }
+}
+
+final widgetVisualStyleProvider =
+    NotifierProvider<WidgetVisualStyleController, WidgetVisualStyle>(
+  WidgetVisualStyleController.new,
 );
 
 final devicePreferencesRepositoryProvider =
