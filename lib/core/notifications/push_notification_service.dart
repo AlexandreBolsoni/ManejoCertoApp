@@ -18,6 +18,7 @@ import '../firebase/firebase_runtime.dart';
 import '../home_widget/widget_deep_link.dart';
 import '../utils/app_logger.dart';
 import '../utils/input_sanitizer.dart';
+import 'alert_resolution_store.dart';
 
 /// Handler de background FCM (deve ser top-level entry point).
 @pragma('vm:entry-point')
@@ -520,28 +521,55 @@ class PushNotificationService {
 
     final cats = prefs.notificationCategories;
 
-    // 1. Alertas oficiais ativos (INMET / Defesa Civil) — prioriza maior severidade
-    //    e NUNCA reenvia o mesmo alerta ao fechar/reabrir o aplicativo.
+    // 1. Alertas oficiais ativos (INMET / Defesa Civil) — prioriza maior severidade,
+    //    respeita alertas resolvidos/apagados pelo usuario e renotifica SOMENTE se
+    //    o orgao emissor atualizar a revisao do alerta (nova vigencia/severidade).
     if (cats.officialAlerts) {
+      final resolutionRecords =
+          await AlertResolutionStore.load(_preferencesDao, nowUtc: now);
       final activeAlerts = snapshot.officialAlerts
           .where((a) => !a.isExpiredAt(now) && !a.isFuture)
           .toList()
         ..sort((a, b) => b.level.compareTo(a.level));
 
       for (final activeAlert in activeAlerts) {
-        final idKey = 'official_${activeAlert.id}';
-        final sigKey = buildOfficialAlertSignature(
-          activeAlert,
-          stateUf: snapshot.stateUf,
+        final fp = AlertResolutionStore.fingerprintForModel(activeAlert);
+        final effective = AlertResolutionStore.evaluate(
+          records: resolutionRecords,
+          alertId: activeAlert.id,
+          currentFingerprint: fp,
         );
+        // Alerta ja resolvido ou apagado sem alteracao do orgao -> nunca notifica!
+        if (effective.isResolved || effective.isDeleted) {
+          continue;
+        }
+
+        final isAgencyUpdate = effective.wasUpdatedByAgency;
+        final revHash = fp.hashCode.toRadixString(16);
+        final idKey = isAgencyUpdate
+            ? 'official_rev_${activeAlert.id}_$revHash'
+            : 'official_${activeAlert.id}';
+        final sigKey = isAgencyUpdate
+            ? 'official_rev_sig_${buildOfficialAlertSignature(activeAlert, stateUf: snapshot.stateUf)}_$revHash'
+            : buildOfficialAlertSignature(
+                activeAlert,
+                stateUf: snapshot.stateUf,
+              );
         if (_isAlreadySeen(idKey, now) || _isAlreadySeen(sigKey, now)) {
           continue;
         }
+        final titlePrefix = isAgencyUpdate
+            ? 'Atualizado · ${activeAlert.issuerOrg}'
+            : activeAlert.issuerOrg;
+        final bodyText = isAgencyUpdate
+            ? 'O órgão emissor atualizou este aviso para ${snapshot.city}, ${snapshot.stateUf}. Toque para conferir as novas informações.'
+            : (prefs.simpleLanguageAlerts && activeAlert.instructions.isNotEmpty
+                ? activeAlert.instructions.first
+                : 'Aviso oficial ativo para ${snapshot.city}, ${snapshot.stateUf}.');
+
         final sent = await showLocalNotification(
-          title: '${activeAlert.issuerOrg}: ${activeAlert.event}',
-          body: prefs.simpleLanguageAlerts && activeAlert.instructions.isNotEmpty
-              ? activeAlert.instructions.first
-              : 'Aviso oficial ativo para ${snapshot.city}, ${snapshot.stateUf}.',
+          title: '$titlePrefix: ${activeAlert.event}',
+          body: bodyText,
           category: activeAlert.level >= 3 ? 'urgent' : 'attention',
           route: AppRoutes.alerts,
           dedupKey: idKey,

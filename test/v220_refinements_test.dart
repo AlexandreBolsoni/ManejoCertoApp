@@ -9,6 +9,7 @@ import 'package:manejo_certo/core/firebase/firebase_runtime.dart';
 import 'package:manejo_certo/core/home_widget/home_widget_bridge.dart';
 import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
+import 'package:manejo_certo/core/notifications/alert_resolution_store.dart';
 import 'package:manejo_certo/core/notifications/push_notification_service.dart';
 import 'package:manejo_certo/core/theme/theme.dart';
 import 'package:manejo_certo/core/update/app_update_service.dart';
@@ -501,6 +502,170 @@ void main() {
       );
       await service2.dispose();
       expect(shownTitles.length, 1);
+    });
+
+    test('AlertResolutionStore silencia alerta resolvido e reabre/renotifica se o orgao atualizar (v2.22.3)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final shownTitles = <String>[];
+      final nowUtc = DateTime.utc(2026, 12, 25, 20, 0);
+
+      final alertV1 = OfficialCivilDefenseAlert(
+        id: 'inmet-heat-99',
+        event: 'Onda de Calor',
+        severity: 'Perigo',
+        level: 2,
+        startsAt: '25/12 12:00',
+        endsAt: '27/12 18:00',
+        issuerOrg: 'INMET',
+        risks: const ['Calor extremo'],
+        instructions: const ['Hidrate-se.'],
+        source: 'INMET',
+        url: '',
+        states: const ['ES'],
+        endsAtUtc: DateTime.utc(2026, 12, 27, 18),
+      );
+      final fp1 = AlertResolutionStore.fingerprintForModel(alertV1);
+
+      // Usuario resolve o alerta na revisao v1
+      await AlertResolutionStore.save(
+        db.preferencesDao,
+        {
+          alertV1.id: AlertResolutionRecord(
+            status: AlertUserStatus.resolved,
+            revisionFingerprint: fp1,
+            updatedAtUtc: nowUtc,
+          ),
+        },
+        nowUtc: nowUtc,
+      );
+
+      final base = _buildTestSnapshot();
+      IntegratedWeatherSnapshot wrapAlert(OfficialCivilDefenseAlert a) =>
+          IntegratedWeatherSnapshot(
+            id: base.id,
+            farmName: base.farmName,
+            city: base.city,
+            stateUf: base.stateUf,
+            latitude: base.latitude,
+            longitude: base.longitude,
+            syncedAtUtc: nowUtc,
+            forecastSource: base.forecastSource,
+            currentTempC: base.currentTempC,
+            feelsLikeC: base.feelsLikeC,
+            conditionText: base.conditionText,
+            conditionIcon: base.conditionIcon,
+            weatherCode: base.weatherCode,
+            isDay: base.isDay,
+            humidityPct: base.humidityPct,
+            dewPointC: base.dewPointC,
+            deltaTStullC: base.deltaTStullC,
+            pressureHpa: base.pressureHpa,
+            windSpeedKmh: base.windSpeedKmh,
+            windGustKmh: base.windGustKmh,
+            windDirectionDeg: base.windDirectionDeg,
+            windCardinal: base.windCardinal,
+            uvIndex: base.uvIndex,
+            visibilityKm: base.visibilityKm,
+            todayRainMm: base.todayRainMm,
+            tomorrowRainMm: base.tomorrowRainMm,
+            et0Mm: base.et0Mm,
+            sunriseTime: base.sunriseTime,
+            sunsetTime: base.sunsetTime,
+            highTempC: base.highTempC,
+            lowTempC: base.lowTempC,
+            hourlySlots: base.hourlySlots,
+            daily: base.daily,
+            inmetStation: base.inmetStation,
+            nearbyStations: base.nearbyStations,
+            anaHydro: base.anaHydro,
+            embrapa: base.embrapa,
+            triangulation: base.triangulation,
+            officialAlerts: [a],
+            lightningRisk: base.lightningRisk,
+            providers: base.providers,
+          );
+
+      final service = PushNotificationService(
+        FirebaseRuntime(),
+        preferencesDao: db.preferencesDao,
+        localShowOverride: ({
+          required title,
+          required body,
+          required channelId,
+          required route,
+        }) async {
+          shownTitles.add(title);
+        },
+      );
+      addTearDown(service.dispose);
+
+      // Mesma revisao -> nao deve notificar
+      await service.evaluateAndNotifyLocalConditions(
+        snapshot: wrapAlert(alertV1),
+        prefs: const UserPreferencesModel(notificationsEnabled: true),
+        nowUtc: nowUtc.add(const Duration(minutes: 5)),
+      );
+      expect(shownTitles, isEmpty);
+
+      // Orgao atualiza o alerta (sobe severidade para Grande Perigo / estende vigencia)
+      final alertV2 = OfficialCivilDefenseAlert(
+        id: 'inmet-heat-99',
+        event: 'Onda de Calor',
+        severity: 'Grande Perigo',
+        level: 3,
+        startsAt: '25/12 12:00',
+        endsAt: '28/12 20:00',
+        issuerOrg: 'INMET',
+        risks: const ['Calor extremo'],
+        instructions: const ['Evite atividades ao ar livre.'],
+        source: 'INMET',
+        url: '',
+        states: const ['ES'],
+        endsAtUtc: DateTime.utc(2026, 12, 28, 20),
+      );
+      final records = await AlertResolutionStore.load(db.preferencesDao, nowUtc: nowUtc);
+      final stV2 = AlertResolutionStore.evaluate(
+        records: records,
+        alertId: alertV2.id,
+        currentFingerprint: AlertResolutionStore.fingerprintForModel(alertV2),
+      );
+      expect(stV2.isActive, isTrue);
+      expect(stV2.wasUpdatedByAgency, isTrue);
+
+      await service.evaluateAndNotifyLocalConditions(
+        snapshot: wrapAlert(alertV2),
+        prefs: const UserPreferencesModel(notificationsEnabled: true),
+        nowUtc: nowUtc.add(const Duration(minutes: 10)),
+      );
+      expect(shownTitles, ['Atualizado · INMET: Onda de Calor']);
+    });
+
+    test('AppUpdateState exibe pilula flutuante apenas quando minimizado em download/pronto (v2.22.3)', () {
+      const release = AppReleaseInfo(
+        tagName: 'v2.22.3',
+        version: '2.22.3',
+        apkDownloadUrl:
+            'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.22.3/ManejoCerto-Android.apk',
+        releasePageUrl:
+            'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/tag/v2.22.3',
+        releaseNotes: 'Notas',
+      );
+      const openDownloading = AppUpdateState(
+        stage: AppUpdateStage.downloading,
+        availableRelease: release,
+        isMinimized: false,
+      );
+      expect(openDownloading.showFloatingPill, isFalse);
+
+      final minimizedDownloading = openDownloading.copyWith(isMinimized: true);
+      expect(minimizedDownloading.showFloatingPill, isTrue);
+
+      final minimizedReady = minimizedDownloading.copyWith(
+        stage: AppUpdateStage.readyToInstall,
+      );
+      expect(minimizedReady.showFloatingPill, isTrue);
+      expect(minimizedReady.hasUpdate, isTrue);
     });
   });
 }

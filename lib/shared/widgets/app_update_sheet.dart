@@ -14,13 +14,22 @@ import 'app_icon.dart';
 class AppUpdateSheet extends ConsumerWidget {
   const AppUpdateSheet({super.key});
 
-  static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
+  static Future<void> show(BuildContext context) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    container.read(appUpdateControllerProvider.notifier).setMinimized(false);
+    await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const AppUpdateSheet(),
     );
+    final current = container.read(appUpdateControllerProvider);
+    if (current.stage == AppUpdateStage.downloading ||
+        current.stage == AppUpdateStage.verifying ||
+        current.stage == AppUpdateStage.readyToInstall) {
+      container.read(appUpdateControllerProvider.notifier).setMinimized(true);
+    }
   }
 
   String _formatBytesMb(int bytes) {
@@ -95,6 +104,20 @@ class AppUpdateSheet extends ConsumerWidget {
                     label: release.sizeLabel,
                     tone: AppBadgeTone.brand,
                   ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Minimizar',
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  onPressed: () {
+                    controller.setMinimized(true);
+                    Navigator.of(context, rootNavigator: true).pop();
+                  },
+                  icon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 22,
+                    color: mc.textSecondary,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 14),
@@ -200,13 +223,40 @@ class AppUpdateSheet extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              if (state.stage == AppUpdateStage.downloading)
-                AppButton(
-                  label: 'Cancelar download',
-                  variant: AppButtonVariant.quiet,
-                  expanded: true,
-                  onPressed: controller.cancelDownload,
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      label: 'Minimizar',
+                      variant: AppButtonVariant.softPill,
+                      expanded: true,
+                      onPressed: () {
+                        controller.setMinimized(true);
+                        Navigator.of(context, rootNavigator: true).pop();
+                      },
+                    ),
+                  ),
+                  if (state.stage == AppUpdateStage.downloading) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Cancelar',
+                        variant: AppButtonVariant.quiet,
+                        expanded: true,
+                        onPressed: controller.cancelDownload,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Você pode minimizar e continuar usando o app normalmente — avisaremos assim que ficar pronto para instalar.',
+                textAlign: TextAlign.center,
+                style: context.mcText.bodySmall?.copyWith(
+                  color: mc.textSecondary,
                 ),
+              ),
             ] else ...[
               if (state.errorMessage != null) ...[
                 Text(
@@ -228,13 +278,17 @@ class AppUpdateSheet extends ConsumerWidget {
               ],
               if (release != null)
                 AppButton(
-                  label: 'Baixar e atualizar agora (${release.tagName})',
+                  label: state.stage == AppUpdateStage.readyToInstall
+                      ? 'Instalar agora (${release.tagName})'
+                      : 'Baixar e atualizar agora (${release.tagName})',
                   icon: AppIconName.download,
                   loading: state.stage == AppUpdateStage.installing,
                   expanded: true,
                   onPressed: state.isBusy
                       ? null
-                      : controller.startDownloadAndInstall,
+                      : (state.stage == AppUpdateStage.readyToInstall
+                          ? controller.installDownloadedApk
+                          : controller.startDownloadAndInstall),
                 )
               else
                 AppButton(
@@ -282,12 +336,30 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
     }
 
     final mc = context.mcColors;
+    final isDownloading = state.stage == AppUpdateStage.downloading;
+    final isVerifying = state.stage == AppUpdateStage.verifying;
+    final isReady = state.stage == AppUpdateStage.readyToInstall;
+    final titleText = isReady
+        ? 'Atualização ${release.tagName} pronta para instalar'
+        : isDownloading
+            ? 'Baixando ${release.tagName} (${(state.downloadProgress * 100).round()}%)'
+            : isVerifying
+                ? 'Verificando ${release.tagName} (SHA-256)...'
+                : 'Atualização ${release.tagName} disponível';
+    final subtitleText = isReady
+        ? 'Download concluído! Toque para abrir o instalador do Android.'
+        : isDownloading
+            ? 'Baixando em segundo plano — toque para acompanhar.'
+            : 'Toque para baixar e atualizar direto pelo aplicativo (atual: v${state.installedVersion}).';
+
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: AppCard(
         highlighted: true,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        onTap: () => AppUpdateSheet.show(context),
+        onTap: () => isReady
+            ? ref.read(appUpdateControllerProvider.notifier).installDownloadedApk()
+            : AppUpdateSheet.show(context),
         child: Row(
           children: [
             const AppIconBadge(icon: AppIconName.download, size: 36),
@@ -297,14 +369,14 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Atualização ${release.tagName} disponível',
+                    titleText,
                     style: context.mcText.titleSmall?.copyWith(
                       color: mc.textPrimary,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   Text(
-                    'Toque para baixar e atualizar direto pelo aplicativo (atual: v${state.installedVersion}).',
+                    subtitleText,
                     style: context.mcText.bodySmall?.copyWith(
                       color: mc.textSecondary,
                     ),
@@ -319,6 +391,90 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
               icon: Icon(Icons.close, size: 18, color: mc.textSecondary),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pilula flutuante discreta exibida quando o usuario minimiza o pop-up durante
+/// o download da atualizacao, permitindo continuar navegando por todas as telas.
+class AppUpdateFloatingPill extends ConsumerWidget {
+  const AppUpdateFloatingPill({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appUpdateControllerProvider);
+    final release = state.availableRelease;
+    if (!state.showFloatingPill || release == null) {
+      return const SizedBox.shrink();
+    }
+
+    final mc = context.mcColors;
+    final isReady = state.stage == AppUpdateStage.readyToInstall;
+    final isVerifying = state.stage == AppUpdateStage.verifying;
+    final pct = (state.downloadProgress * 100).round();
+
+    return Material(
+      color: isReady ? mc.brandPrimary : mc.bgCardStrong,
+      elevation: 6,
+      shadowColor: Colors.black.withValues(alpha: 0.28),
+      borderRadius: AppRadii.pillBorder,
+      child: InkWell(
+        borderRadius: AppRadii.pillBorder,
+        onTap: () {
+          if (isReady) {
+            ref
+                .read(appUpdateControllerProvider.notifier)
+                .installDownloadedApk();
+          } else {
+            AppUpdateSheet.show(context);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.pillBorder,
+            border: Border.all(
+              color: isReady
+                  ? Colors.white.withValues(alpha: 0.35)
+                  : mc.brandPrimary.withValues(alpha: 0.55),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isReady)
+                Icon(Icons.install_mobile_rounded, size: 16, color: mc.onBrand)
+              else
+                SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    value: isVerifying ? null : state.downloadProgress,
+                    color: mc.brandPrimary,
+                  ),
+                ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  isReady
+                      ? 'Instalar ${release.tagName}'
+                      : isVerifying
+                          ? 'Validando...'
+                          : 'Baixando $pct%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.labelLarge?.copyWith(
+                    color: isReady ? mc.onBrand : mc.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

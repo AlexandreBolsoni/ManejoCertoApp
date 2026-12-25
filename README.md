@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.22.2-15803D?style=flat-square" alt="Versão v2.22.2" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.22.3-15803D?style=flat-square" alt="Versão v2.22.3" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,16 +23,16 @@
 
 ---
 
-## Download Direto (Android) — `v2.22.2`
+## Download Direto (Android) — `v2.22.3`
 
 > **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk` · última release publicada)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.22.2`** (102 testes validados · `flutter analyze` com 0 alertas).
-- **Novidades da `v2.22.2`:**
-  - **Notificações sem repetição e em segundo plano:** histórico e cooldown de alertas persistidos no SQLite/Drift (não repete o mesmo alerta ao fechar e reabrir a tela Hoje) + envio real via WorkManager com o app fechado.
-  - **Tela de Alertas limpa + Preferências unificadas:** configurações de notificações do celular agora ficam centralizadas em **Preferências** (acessível direto pelo botão `Preferências` na aba Alertas) e podem ser recolhidas a qualquer momento.
-  - **Widget Carrossel redesenhado (3 abas):** removida a aba Manejo, cabeçalho em 1 linha (`Abrir ›` sem emoji azul), barra segmentada estilo vidro (**Clima · Horas · Mercado**), faixa semanal sem corte e cartões de Mercado em 2 linhas (50%/50%) exibindo todas as 4 cotações inteiras.
+- **Versão atual na branch `main`:** **`v2.22.3`** (104 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v2.22.3`:**
+  - **Pop-up de atualização acima da navegação + botão Minimizar:** todos os modais agora abrem sobre a barra inferior e o botão `Choveu?`; durante o download da atualização, é possível minimizar e continuar navegando com uma pílula flutuante de progresso até ficar pronto para instalar em 1 toque.
+  - **Alertas resolvidos persistentes com reabertura automática:** alertas resolvidos/apagados não voltam nem renotificam enquanto não mudarem; se o INMET/Defesa Civil atualizar a vigência ou severidade, o alerta reabre automaticamente com selo **Atualizado pelo órgão** e dispara um novo aviso.
+  - **Cards de Irrigação e Pulverização com 5 dias fixos:** os 5 dias (`Hoje` + 4 próximos) agora ocupam larguras idênticas em linha única sem rolagem lateral.
 - **Autoatualização dentro do app (a partir da `v2.22.0`):** o aplicativo compara automaticamente a versão instalada com a última release do GitHub, baixa o APK com barra de progresso, valida o SHA-256 e abre o instalador oficial do Android direto pelo app (também disponível em **Mais → Versão e Atualização**).
 - Sempre que uma nova tag `v*` é publicada no GitHub Releases, o botão verde acima atualiza automaticamente o número da versão e o link direto do APK — sem versionar binários pesados no Git.
 

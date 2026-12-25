@@ -45,6 +45,7 @@ enum AppUpdateStage {
   needsInstallPermission,
   downloading,
   verifying,
+  readyToInstall,
   installing,
   error,
 }
@@ -62,6 +63,7 @@ class AppUpdateState {
     this.statusMessage,
     this.errorMessage,
     this.dismissedBanner = false,
+    this.isMinimized = false,
   });
 
   final String installedVersion;
@@ -74,6 +76,7 @@ class AppUpdateState {
   final String? statusMessage;
   final String? errorMessage;
   final bool dismissedBanner;
+  final bool isMinimized;
 
   bool get hasUpdate =>
       availableRelease != null &&
@@ -81,6 +84,7 @@ class AppUpdateState {
           stage == AppUpdateStage.needsInstallPermission ||
           stage == AppUpdateStage.downloading ||
           stage == AppUpdateStage.verifying ||
+          stage == AppUpdateStage.readyToInstall ||
           stage == AppUpdateStage.installing);
 
   bool get isBusy =>
@@ -88,6 +92,13 @@ class AppUpdateState {
       stage == AppUpdateStage.downloading ||
       stage == AppUpdateStage.verifying ||
       stage == AppUpdateStage.installing;
+
+  bool get showFloatingPill =>
+      isMinimized &&
+      availableRelease != null &&
+      (stage == AppUpdateStage.downloading ||
+          stage == AppUpdateStage.verifying ||
+          stage == AppUpdateStage.readyToInstall);
 
   AppUpdateState copyWith({
     String? installedVersion,
@@ -103,6 +114,7 @@ class AppUpdateState {
     String? errorMessage,
     bool clearError = false,
     bool? dismissedBanner,
+    bool? isMinimized,
   }) {
     return AppUpdateState(
       installedVersion: installedVersion ?? this.installedVersion,
@@ -116,6 +128,7 @@ class AppUpdateState {
       statusMessage: clearStatus ? null : (statusMessage ?? this.statusMessage),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       dismissedBanner: dismissedBanner ?? this.dismissedBanner,
+      isMinimized: isMinimized ?? this.isMinimized,
     );
   }
 }
@@ -564,18 +577,32 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       }
 
       _downloadedApkPath = filePath;
-      await _launchInstaller(filePath);
+      if (state.isMinimized) {
+        // Usuario minimizou o pop-up para continuar usando o app: avisa na
+        // pilula flutuante sem interromper a tela atual; 1 toque instala.
+        state = state.copyWith(
+          stage: AppUpdateStage.readyToInstall,
+          downloadProgress: 1.0,
+          statusMessage:
+              'Atualização ${release.tagName} baixada! Toque em Instalar agora.',
+          clearError: true,
+        );
+      } else {
+        await _launchInstaller(filePath);
+      }
     } on DioException catch (e) {
       if (!ref.mounted) return;
       if (CancelToken.isCancel(e)) {
         state = state.copyWith(
           stage: AppUpdateStage.updateAvailable,
           downloadProgress: 0,
+          isMinimized: false,
           statusMessage: 'Download cancelado.',
         );
       } else {
         state = state.copyWith(
           stage: AppUpdateStage.error,
+          isMinimized: false,
           errorMessage:
               'Falha ao baixar a atualização. Verifique sua internet e tente novamente.',
         );
@@ -584,14 +611,25 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       if (!ref.mounted) return;
       state = state.copyWith(
         stage: AppUpdateStage.error,
+        isMinimized: false,
         errorMessage: 'Não foi possível concluir o download da atualização.',
       );
+    }
+  }
+
+  Future<void> installDownloadedApk() async {
+    final path = _downloadedApkPath;
+    if (path != null && File(path).existsSync()) {
+      await _launchInstaller(path);
+    } else {
+      await startDownloadAndInstall();
     }
   }
 
   Future<void> _launchInstaller(String filePath) async {
     state = state.copyWith(
       stage: AppUpdateStage.installing,
+      isMinimized: false,
       statusMessage: 'Abrindo instalador oficial do Android...',
       clearError: true,
     );
@@ -599,7 +637,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     if (!ref.mounted) return;
     if (launched) {
       state = state.copyWith(
-        stage: AppUpdateStage.updateAvailable,
+        stage: AppUpdateStage.readyToInstall,
         statusMessage: 'Confirme "Atualizar" na janela do Android.',
       );
     } else {
@@ -619,6 +657,11 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       statusMessage:
           'Após ativar "Permitir desta fonte", volte e toque em "Baixar e atualizar".',
     );
+  }
+
+  void setMinimized(bool minimized) {
+    if (state.isMinimized == minimized) return;
+    state = state.copyWith(isMinimized: minimized);
   }
 
   void cancelDownload() {

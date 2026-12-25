@@ -22,6 +22,7 @@ class RainFeedbackSheet extends ConsumerStatefulWidget {
   static Future<void> show(BuildContext context, {String? locationId}) {
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => RainFeedbackSheet(locationId: locationId),

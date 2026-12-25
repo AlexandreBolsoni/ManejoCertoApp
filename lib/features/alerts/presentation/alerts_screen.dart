@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router/app_routes.dart';
+import '../../../core/notifications/alert_resolution_store.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/utils/date_formatters.dart';
@@ -22,36 +23,44 @@ class AlertsScreen extends ConsumerStatefulWidget {
 
 class _AlertsScreenState extends ConsumerState<AlertsScreen> {
   _AlertFilterTab _tab = _AlertFilterTab.active;
-  final Set<String> _resolvedLocalIds = {};
-  final Set<String> _deletedLocalIds = {};
-  final Set<String> _readLocalIds = {};
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     final allRows = ref.watch(_officialAlertRowsProvider).value ??
         const <OfficialAlertsTableData>[];
+    final resolutionRecords = ref.watch(alertResolutionControllerProvider);
+    final resolutionCtrl =
+        ref.read(alertResolutionControllerProvider.notifier);
     final nowUtc = DateTime.now().toUtc();
 
-    final validRows = allRows.where((r) {
-      if (_deletedLocalIds.contains(r.id)) return false;
+    final evaluated =
+        <({OfficialAlertsTableData row, String fp, AlertEffectiveState state})>[];
+    for (final r in allRows) {
       final ends = r.endsAtUtc;
-      return ends == null || !ends.isBefore(nowUtc);
-    }).toList(growable: false);
+      if (ends != null && ends.isBefore(nowUtc)) continue;
+      final fp = AlertResolutionStore.fingerprintForRow(r);
+      final st = AlertResolutionStore.evaluate(
+        records: resolutionRecords,
+        alertId: r.id,
+        currentFingerprint: fp,
+      );
+      if (st.isDeleted) continue;
+      evaluated.add((row: r, fp: fp, state: st));
+    }
 
-    final activeRows =
-        validRows.where((r) => !_resolvedLocalIds.contains(r.id)).toList();
-    final importantRows = activeRows.where((r) => r.level >= 2).toList();
-    final unreadRows =
-        activeRows.where((r) => !_readLocalIds.contains(r.id)).toList();
-    final resolvedRows =
-        validRows.where((r) => _resolvedLocalIds.contains(r.id)).toList();
+    final activeItems = evaluated.where((e) => !e.state.isResolved).toList();
+    final importantItems =
+        activeItems.where((e) => e.row.level >= 2).toList();
+    final unreadItems =
+        activeItems.where((e) => e.state.isUnread).toList();
+    final resolvedItems = evaluated.where((e) => e.state.isResolved).toList();
 
-    final visibleRows = switch (_tab) {
-      _AlertFilterTab.active => activeRows,
-      _AlertFilterTab.important => importantRows,
-      _AlertFilterTab.unread => unreadRows,
-      _AlertFilterTab.resolved => resolvedRows,
+    final visibleItems = switch (_tab) {
+      _AlertFilterTab.active => activeItems,
+      _AlertFilterTab.important => importantItems,
+      _AlertFilterTab.unread => unreadItems,
+      _AlertFilterTab.resolved => resolvedItems,
     };
 
     final (sectionLabel, emptyTitle, emptyMessage) = switch (_tab) {
@@ -135,11 +144,11 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
               const SizedBox(height: 8),
               _DangerActionButton(
                 label: 'Apagar alertas',
-                onPressed: activeRows.isEmpty
+                onPressed: activeItems.isEmpty
                     ? null
-                    : () => setState(() {
-                          _deletedLocalIds.addAll(activeRows.map((e) => e.id));
-                        }),
+                    : () => resolutionCtrl.deleteAll(
+                          activeItems.map((e) => e.row),
+                        ),
               ),
               const SizedBox(height: AppSpacing.md),
               // Card 2x2 de abas (Screenshot #5)
@@ -152,7 +161,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                         Expanded(
                           child: _FilterTabPill(
                             label: 'Ativos',
-                            count: activeRows.length,
+                            count: activeItems.length,
                             selected: _tab == _AlertFilterTab.active,
                             onTap: () =>
                                 setState(() => _tab = _AlertFilterTab.active),
@@ -162,7 +171,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                         Expanded(
                           child: _FilterTabPill(
                             label: 'Importantes',
-                            count: importantRows.length,
+                            count: importantItems.length,
                             selected: _tab == _AlertFilterTab.important,
                             onTap: () => setState(
                               () => _tab = _AlertFilterTab.important,
@@ -177,7 +186,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                         Expanded(
                           child: _FilterTabPill(
                             label: 'Não vistos',
-                            count: unreadRows.length,
+                            count: unreadItems.length,
                             selected: _tab == _AlertFilterTab.unread,
                             onTap: () =>
                                 setState(() => _tab = _AlertFilterTab.unread),
@@ -187,7 +196,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                         Expanded(
                           child: _FilterTabPill(
                             label: 'Resolvidos',
-                            count: resolvedRows.length,
+                            count: resolvedItems.length,
                             selected: _tab == _AlertFilterTab.resolved,
                             onTap: () =>
                                 setState(() => _tab = _AlertFilterTab.resolved),
@@ -214,7 +223,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                     ),
                   ),
                   Text(
-                    '${visibleRows.length}',
+                    '${visibleItems.length}',
                     style: context.mcText.labelSmall?.copyWith(
                       color: _tab == _AlertFilterTab.resolved
                           ? mc.textSecondary
@@ -225,7 +234,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                 ],
               ),
               const SizedBox(height: AppSpacing.xs),
-              if (visibleRows.isEmpty)
+              if (visibleItems.isEmpty)
                 AppEmptyState(
                   icon: AppIconName.bell,
                   badge: AppStatusBadge(
@@ -238,22 +247,23 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                   message: emptyMessage,
                 )
               else
-                for (final alert in visibleRows) ...[
+                for (final item in visibleItems) ...[
                   _AlertCard(
-                    alert: alert,
-                    isUnread: !_readLocalIds.contains(alert.id),
-                    isResolved: _resolvedLocalIds.contains(alert.id),
-                    onTapOrientation: () => _showOrientation(context, alert),
-                    onResolve: () => setState(() {
-                      _readLocalIds.add(alert.id);
-                      if (_resolvedLocalIds.contains(alert.id)) {
-                        _resolvedLocalIds.remove(alert.id);
+                    alert: item.row,
+                    isUnread: item.state.isUnread,
+                    isResolved: item.state.isResolved,
+                    wasUpdatedByAgency: item.state.wasUpdatedByAgency,
+                    onTapOrientation: () =>
+                        _showOrientation(context, item.row, item.fp),
+                    onResolve: () {
+                      if (item.state.isResolved) {
+                        resolutionCtrl.reopen(item.row.id, item.fp);
                       } else {
-                        _resolvedLocalIds.add(alert.id);
+                        resolutionCtrl.markResolved(item.row.id, item.fp);
                       }
-                    }),
+                    },
                     onDelete: () =>
-                        setState(() => _deletedLocalIds.add(alert.id)),
+                        resolutionCtrl.markDeleted(item.row.id, item.fp),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                 ],
@@ -268,10 +278,15 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
   Future<void> _showOrientation(
     BuildContext context,
     OfficialAlertsTableData alert,
+    String fingerprint,
   ) async {
-    setState(() => _readLocalIds.add(alert.id));
+    await ref
+        .read(alertResolutionControllerProvider.notifier)
+        .markRead(alert.id, fingerprint);
+    if (!context.mounted) return;
     await showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => AlertDialog(
         title: Text(alert.event),
         content: Text(
@@ -479,6 +494,7 @@ class _AlertCard extends StatelessWidget {
     required this.alert,
     required this.isUnread,
     required this.isResolved,
+    this.wasUpdatedByAgency = false,
     required this.onTapOrientation,
     required this.onResolve,
     required this.onDelete,
@@ -487,6 +503,7 @@ class _AlertCard extends StatelessWidget {
   final OfficialAlertsTableData alert;
   final bool isUnread;
   final bool isResolved;
+  final bool wasUpdatedByAgency;
   final VoidCallback onTapOrientation;
   final VoidCallback onResolve;
   final VoidCallback onDelete;
@@ -548,7 +565,12 @@ class _AlertCard extends StatelessWidget {
                         label: alert.severity,
                         tone: severityTone,
                       ),
-                      if (isUnread)
+                      if (wasUpdatedByAgency)
+                        const AppStatusBadge(
+                          label: 'Atualizado pelo órgão',
+                          tone: AppBadgeTone.brand,
+                        )
+                      else if (isUnread)
                         const AppStatusBadge(
                           label: 'Novo',
                           tone: AppBadgeTone.neutral,

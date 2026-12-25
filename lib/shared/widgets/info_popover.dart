@@ -25,6 +25,7 @@ class InfoPopoverButton extends StatelessWidget {
     if (width <= 680) {
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
         builder: (_) => _InfoContentPanel(
@@ -39,6 +40,7 @@ class InfoPopoverButton extends StatelessWidget {
 
     showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(24),

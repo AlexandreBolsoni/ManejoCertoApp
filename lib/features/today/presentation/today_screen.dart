@@ -11,6 +11,7 @@ import '../../../core/agronomy/crop_models.dart';
 import '../../../core/home_widget/home_widget_bridge.dart';
 import '../../../core/home_widget/widget_snapshot.dart';
 import '../../../core/network/network.dart';
+import '../../../core/notifications/alert_resolution_store.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/sensors/device_compass_service.dart';
@@ -170,7 +171,19 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       }
     }
 
-    final topAlert = alertsRows.firstOrNull;
+    final resolutionRecords = ref.watch(alertResolutionControllerProvider);
+    final nowUtc = DateTime.now().toUtc();
+    final topAlert = alertsRows.where((row) {
+      final ends = row.endsAtUtc;
+      if (ends != null && ends.isBefore(nowUtc)) return false;
+      final fp = AlertResolutionStore.fingerprintForRow(row);
+      final st = AlertResolutionStore.evaluate(
+        records: resolutionRecords,
+        alertId: row.id,
+        currentFingerprint: fp,
+      );
+      return st.isActive;
+    }).firstOrNull;
     final lastSyncLabel = AppDateFormatters.formatLastSyncCompact(
       snapshotRes?.fetchedAtUtc ?? lastSyncAt,
     );
@@ -557,22 +570,27 @@ class _IrrigationBentoCard extends StatelessWidget {
           ),
           if (irr.days.isNotEmpty) ...[
             const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < irr.days.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: _SprayDayPill(
-                        label: irr.days[i].dayLabel,
-                        selected: i == safeIdx,
-                        isBest: false,
-                        onTap: () => onSelectDay(i),
+            // 5 dias fixos (Hoje + 4) com mesma largura e zero rolagem horizontal
+            Builder(
+              builder: (_) {
+                final visibleDays = irr.days.take(5).toList(growable: false);
+                final clampedIdx = safeIdx.clamp(0, visibleDays.length - 1);
+                return Row(
+                  children: [
+                    for (var i = 0; i < visibleDays.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 5),
+                      Expanded(
+                        child: _SprayDayPill(
+                          label: visibleDays[i].dayLabel,
+                          selected: i == clampedIdx,
+                          isBest: false,
+                          onTap: () => onSelectDay(i),
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                    ],
+                  ],
+                );
+              },
             ),
           ],
           const SizedBox(height: 8),
@@ -671,29 +689,35 @@ class _SprayingBentoCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AppCardTopline(
-            label: 'Pulverização · 7 dias',
+            label: 'Pulverização · 5 dias',
             leading: const AppIcon(AppIconName.sprout, size: 16),
             trailing: AppStatusBadge(label: spray.statusLabel, tone: tone),
           ),
           const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < spray.days.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _SprayDayPill(
-                      label: spray.days[i].isBest
-                          ? '${spray.days[i].dayLabel} ★'
-                          : spray.days[i].dayLabel,
-                      selected: i == safeIdx,
-                      isBest: spray.days[i].isBest,
-                      onTap: () => onSelectDay(i),
+          // 5 dias fixos (Hoje + 4) com mesma largura e zero rolagem horizontal
+          Builder(
+            builder: (_) {
+              final visibleDays = spray.days.take(5).toList(growable: false);
+              if (visibleDays.isEmpty) return const SizedBox.shrink();
+              final clampedIdx = safeIdx.clamp(0, visibleDays.length - 1);
+              return Row(
+                children: [
+                  for (var i = 0; i < visibleDays.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 5),
+                    Expanded(
+                      child: _SprayDayPill(
+                        label: visibleDays[i].isBest
+                            ? '${visibleDays[i].dayLabel} ★'
+                            : visibleDays[i].dayLabel,
+                        selected: i == clampedIdx,
+                        isBest: visibleDays[i].isBest,
+                        onTap: () => onSelectDay(i),
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                  ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
           Text(
@@ -2365,20 +2389,24 @@ class _SprayDayPill extends StatelessWidget {
         borderRadius: AppRadii.pillBorder,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 34),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: AppRadii.pillBorder,
             border: Border.all(color: border),
           ),
           alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: context.mcText.labelSmall?.copyWith(
-              color: fg,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: context.mcText.labelSmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ),

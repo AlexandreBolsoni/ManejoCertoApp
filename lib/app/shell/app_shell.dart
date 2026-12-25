@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/network.dart';
+import '../../core/notifications/alert_resolution_store.dart';
 import '../../core/responsive/responsive.dart';
 import '../../core/theme/theme.dart';
 import '../../data/data_providers.dart';
@@ -39,14 +40,23 @@ const _primaryDestinations = [
   _ShellDestination(label: 'Mais', icon: AppIconName.more, branchIndex: 4),
 ];
 
-/// Conta alertas oficiais nao expirados atualmente salvos no SQLite local.
+/// Conta alertas oficiais nao expirados e nao resolvidos/apagados salvos no SQLite.
+/// Se o orgao emissor atualizar a revisao de um alerta resolvido, ele volta a contar.
 final activeAlertBadgeCountProvider = StreamProvider<int>((ref) {
   final db = ref.watch(appDatabaseProvider);
+  final resolutionRecords = ref.watch(alertResolutionControllerProvider);
   final nowUtc = DateTime.now().toUtc();
   return db.select(db.officialAlertsTable).watch().map((rows) {
     return rows.where((row) {
       final endsAt = row.endsAtUtc;
-      return endsAt == null || !endsAt.isBefore(nowUtc);
+      if (endsAt != null && endsAt.isBefore(nowUtc)) return false;
+      final fp = AlertResolutionStore.fingerprintForRow(row);
+      final st = AlertResolutionStore.evaluate(
+        records: resolutionRecords,
+        alertId: row.id,
+        currentFingerprint: fp,
+      );
+      return st.isActive;
     }).length;
   });
 });
@@ -250,6 +260,11 @@ class AppShell extends ConsumerWidget {
                             ),
                           ),
                         ),
+                      Positioned(
+                        left: 16,
+                        bottom: 84 + bottomInset,
+                        child: const AppUpdateFloatingPill(),
+                      ),
                       if (showRainFab)
                         Positioned(
                           right: 16,
