@@ -1,16 +1,137 @@
 import 'package:flutter/foundation.dart';
 
+import '../../data/models/weather_models.dart';
+import 'irrigation_level2_models.dart';
+
 /// Nivel de sensibilidade hidrica da cultura.
 enum CropSensitivityLevel { extreme, high, moderate, low }
 
 /// Confirmação local recente enviada pelo produtor via botão "Choveu?".
 enum LocalRainConfirmationKind { none, lightRain, heavyRain }
 
+/// Contexto completo do relato local "Choveu?" filtrado por `locationId` (OS-2026-04-R1).
+@immutable
+class LocalRainReportContext {
+  const LocalRainReportContext({
+    this.kind = LocalRainConfirmationKind.none,
+    this.volumeMm,
+    this.measuredAtUtc,
+    this.locationId,
+  });
+
+  final LocalRainConfirmationKind kind;
+  final double? volumeMm;
+  final DateTime? measuredAtUtc;
+  final String? locationId;
+
+  bool get hasRain => kind != LocalRainConfirmationKind.none;
+}
+
 /// Status operacional de uma avaliacao temporal.
-enum AdvisoryTemporalStatus { available, inProgress, missed, nextWindow, unfavorable }
+enum AdvisoryTemporalStatus {
+  available,
+  inProgress,
+  missed,
+  nextWindow,
+  unfavorable,
+  indeterminate,
+}
 
 /// Nivel de avaliacao para pulverizacao horaria.
-enum SpraySafetyLevel { ideal, caution, avoid }
+enum SpraySafetyLevel { ideal, caution, avoid, indeterminate }
+
+/// Os 3 estados explicitos de seguranca exigidos pela auditoria `EC-2026-01` §8.7.
+enum SprayDecisionState {
+  /// Atende aos criterios meteorologicos configurados (nunca garantia absoluta).
+  favorableWithinCriteria('Favorável nos critérios'),
+
+  /// Violacao documentada de limite (chuva, vento/rajada, ΔT, temp/UR ou alerta).
+  unfavorable('Desfavorável'),
+
+  /// Dados ausentes, antigos (> 12h), nulos ou divergencia extrema sem consenso.
+  indeterminate('Indeterminado');
+
+  const SprayDecisionState(this.labelPt);
+  final String labelPt;
+}
+
+/// Parametros configuraveis dos motores (sem constantes ocultas — `EC-2026-01`).
+@immutable
+class AgronomyRuleConfig {
+  const AgronomyRuleConfig({
+    this.sprayMinWindowHours = 2,
+    this.sprayMaxWindowHours = 4,
+    this.sprayGustCautionKmh = 15.0,
+    this.sprayGustVetoKmh = 18.0,
+    this.sprayDeltaTMinC = 2.0,
+    this.sprayDeltaTMaxIdealC = 8.0,
+    this.sprayDeltaTVetoC = 10.0,
+    this.irrigationMorningBlockStart = 4,
+    this.irrigationMorningBlockEnd = 10,
+    this.irrigationEveningBlockStart = 16,
+    this.irrigationEveningBlockEnd = 22,
+    this.irrigationDripNightEnd = 23,
+  });
+
+  final int sprayMinWindowHours;
+  final int sprayMaxWindowHours;
+  final double sprayGustCautionKmh;
+  final double sprayGustVetoKmh;
+  final double sprayDeltaTMinC;
+  final double sprayDeltaTMaxIdealC;
+  final double sprayDeltaTVetoC;
+  final int irrigationMorningBlockStart;
+  final int irrigationMorningBlockEnd;
+  final int irrigationEveningBlockStart;
+  final int irrigationEveningBlockEnd;
+  final int irrigationDripNightEnd;
+}
+
+/// Triagem auxiliar de possivel inversao termica (`EC-2026-01` §8.4).
+/// NUNCA apresentada como prova fisica confirmada de inversao local.
+@immutable
+class ThermalInversionScreening {
+  const ThermalInversionScreening({
+    this.possibleRisk = false,
+    this.summary = '',
+    this.temp80mDeltaC,
+    this.hasUpperAirData = false,
+  });
+
+  final bool possibleRisk;
+  final String summary;
+  final double? temp80mDeltaC;
+  final bool hasUpperAirData;
+}
+
+/// Uma oportunidade operacional de irrigacao (manha ou fim de tarde/noite).
+/// 2 janelas = 2 oportunidades alternativas para a mesma rega do dia (nunca dobrar lamina).
+@immutable
+class IrrigationWindowOption {
+  const IrrigationWindowOption({
+    required this.periodLabel,
+    required this.timeRange,
+    required this.startHour,
+    required this.endHour,
+    required this.score,
+    required this.status,
+    required this.statusLabel,
+    required this.avgWindKmh,
+    required this.avgVpdKpa,
+    this.isAlternative = false,
+  });
+
+  final String periodLabel;
+  final String timeRange;
+  final double startHour;
+  final double endHour;
+  final int score;
+  final AdvisoryTemporalStatus status;
+  final String statusLabel;
+  final double avgWindKmh;
+  final double avgVpdKpa;
+  final bool isAlternative;
+}
 
 /// Nivel global de diagnostico / alerta agronomico.
 enum AdvisorySeverityLevel { ok, attention, urgent }
@@ -208,6 +329,20 @@ class EvaluatedSprayDay {
     required this.rainFreeHours,
     required this.isBest,
     required this.isNext,
+    this.decisionState = SprayDecisionState.unfavorable,
+    this.headline = '',
+    this.passedWindowRange,
+    this.isTodayWindowPassed = false,
+    this.windGustKmh,
+    this.windDirectionDeg,
+    this.windCardinal = '',
+    this.tempC = 0,
+    this.humidityPct = 0,
+    this.actualRainFreeHours,
+    this.rainFreeLabel = '',
+    this.inversionScreening = const ThermalInversionScreening(),
+    this.activeAlertBlockReason,
+    this.hasModelDivergence = false,
   });
 
   final int dayOffset;
@@ -226,6 +361,20 @@ class EvaluatedSprayDay {
   final int rainFreeHours;
   final bool isBest;
   final bool isNext;
+  final SprayDecisionState decisionState;
+  final String headline;
+  final String? passedWindowRange;
+  final bool isTodayWindowPassed;
+  final double? windGustKmh;
+  final int? windDirectionDeg;
+  final String windCardinal;
+  final double tempC;
+  final int humidityPct;
+  final int? actualRainFreeHours;
+  final String rainFreeLabel;
+  final ThermalInversionScreening inversionScreening;
+  final String? activeAlertBlockReason;
+  final bool hasModelDivergence;
 
   EvaluatedSprayDay copyWith({bool? isBest, bool? isNext}) {
     return EvaluatedSprayDay(
@@ -245,6 +394,20 @@ class EvaluatedSprayDay {
       rainFreeHours: rainFreeHours,
       isBest: isBest ?? this.isBest,
       isNext: isNext ?? this.isNext,
+      decisionState: decisionState,
+      headline: headline,
+      passedWindowRange: passedWindowRange,
+      isTodayWindowPassed: isTodayWindowPassed,
+      windGustKmh: windGustKmh,
+      windDirectionDeg: windDirectionDeg,
+      windCardinal: windCardinal,
+      tempC: tempC,
+      humidityPct: humidityPct,
+      actualRainFreeHours: actualRainFreeHours,
+      rainFreeLabel: rainFreeLabel,
+      inversionScreening: inversionScreening,
+      activeAlertBlockReason: activeAlertBlockReason,
+      hasModelDivergence: hasModelDivergence,
     );
   }
 }
@@ -288,6 +451,16 @@ class EvaluatedIrrigationDay {
     required this.rainMm,
     required this.rainProbPct,
     this.rainNotice,
+    this.windows = const [],
+    this.passedWindowRange,
+    this.demandStageSummary = '',
+    this.windKmh = 0,
+    this.windGustKmh,
+    this.vpdKpa = 0,
+    this.et0Mm = 0,
+    this.rainRangeLabel,
+    this.operationalAlertNotice,
+    this.isIndeterminate = false,
   });
 
   final int dayOffset;
@@ -303,6 +476,16 @@ class EvaluatedIrrigationDay {
   final double rainMm;
   final int rainProbPct;
   final String? rainNotice;
+  final List<IrrigationWindowOption> windows;
+  final String? passedWindowRange;
+  final String demandStageSummary;
+  final double windKmh;
+  final double? windGustKmh;
+  final double vpdKpa;
+  final double et0Mm;
+  final String? rainRangeLabel;
+  final String? operationalAlertNotice;
+  final bool isIndeterminate;
 }
 
 @immutable
@@ -324,6 +507,11 @@ class IrrigationEvaluation {
     this.days = const [],
     this.rainNotice,
     this.tomorrowRainNotice,
+    this.kcReferenceUsed = 1.0,
+    this.dataQuality = WeatherDataQualityState.partialSources,
+    this.consensusSummary = '',
+    this.isIndeterminate = false,
+    this.level2Balance,
   });
 
   final int score;
@@ -342,6 +530,13 @@ class IrrigationEvaluation {
   final String? tomorrowRainNotice;
   final List<IrrigationPeriodEvaluation> periods;
   final List<EvaluatedIrrigationDay> days;
+  final double kcReferenceUsed;
+  final WeatherDataQualityState dataQuality;
+  final String consensusSummary;
+  final bool isIndeterminate;
+  final Fao56WaterBalanceSummary? level2Balance;
+
+  bool get isLevel2Active => level2Balance != null;
 }
 
 @immutable
@@ -357,6 +552,14 @@ class SprayingEvaluation {
     required this.deltaTNowStullC,
     required this.plainReason,
     required this.days,
+    this.decisionState = SprayDecisionState.unfavorable,
+    this.bestDayIndex = -1,
+    this.bestDayLabel = '',
+    this.bestDayWindowRange = '',
+    this.dataQuality = WeatherDataQualityState.partialSources,
+    this.consensusSummary = '',
+    this.bulaDisclaimer =
+        'Orientação meteorológica de apoio — confira sempre as condições no campo e a bula do produto.',
   });
 
   final int currentScore;
@@ -369,6 +572,13 @@ class SprayingEvaluation {
   final double deltaTNowStullC;
   final String plainReason;
   final List<EvaluatedSprayDay> days;
+  final SprayDecisionState decisionState;
+  final int bestDayIndex;
+  final String bestDayLabel;
+  final String bestDayWindowRange;
+  final WeatherDataQualityState dataQuality;
+  final String consensusSummary;
+  final String bulaDisclaimer;
 }
 
 @immutable

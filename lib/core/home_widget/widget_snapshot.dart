@@ -428,6 +428,8 @@ class WidgetSnapshotV1 {
     required bool isOffline,
     String irrigationWindow = '',
     String sprayingWindow = '',
+    String? managementSummaryOverride,
+    WidgetManagementTone? managementToneOverride,
     String? solarPhase,
     DateTime? fetchedAtUtc,
     DateTime? nowUtc,
@@ -465,13 +467,22 @@ class WidgetSnapshotV1 {
         .toList(growable: false);
     final topAlert = _pickHighestSeverityAlert(activeAlerts);
 
-    final guidance = _buildManagementGuidance(
-      weather: weather,
-      deltaTStullC: deltaTStull,
-      activeAlertsCount: activeAlerts.length,
-      topAlert: topAlert,
-      metricUnits: metricUnits,
-    );
+    final guidance = (managementSummaryOverride != null &&
+            managementSummaryOverride.trim().isNotEmpty)
+        ? (
+            summary: InputSanitizer.sanitizePlainText(
+              managementSummaryOverride,
+              maxLength: 110,
+            ),
+            tone: managementToneOverride ?? WidgetManagementTone.neutral,
+          )
+        : _buildManagementGuidance(
+            weather: weather,
+            deltaTStullC: deltaTStull,
+            activeAlertsCount: activeAlerts.length,
+            topAlert: topAlert,
+            metricUnits: metricUnits,
+          );
 
     final tempDisplay = UnitConverter.formatTemp(
       weather.currentTempC,
@@ -540,7 +551,15 @@ class WidgetSnapshotV1 {
       maxLength: 42,
     );
 
-    final hourlyEntries = weather.hourlySlots.take(5).indexed.map((pair) {
+    final nowLocalHour = now.toLocal().hour;
+    final upcomingHourly = weather.hourlySlots
+        .where((s) => s.dayOffset > 0 || s.hour24 >= nowLocalHour)
+        .take(5)
+        .toList(growable: false);
+    final effectiveHourly =
+        upcomingHourly.isNotEmpty ? upcomingHourly : weather.hourlySlots.take(5).toList(growable: false);
+
+    final hourlyEntries = effectiveHourly.indexed.map((pair) {
       final (idx, slot) = pair;
       final hourLabel = idx == 0
           ? 'Agora'

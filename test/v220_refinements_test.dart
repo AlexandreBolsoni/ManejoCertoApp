@@ -24,8 +24,29 @@ IntegratedWeatherSnapshot _buildTestSnapshot({
   int weatherCode = 2,
   double todayRainMm = 0,
   List<DailyForecastItem>? daily,
+  List<HourlyWeatherSlot>? hourlySlots,
 }) {
   final nowUtc = DateTime.utc(2026, 12, 24, 15);
+  final defaultSlots = hourlySlots ??
+      <HourlyWeatherSlot>[
+        for (var d = 0; d < 5; d++)
+          for (var h = 0; h < 24; h++)
+            HourlyWeatherSlot(
+              isoTime:
+                  '2026-12-${(24 + d).toString().padLeft(2, '0')}T${h.toString().padLeft(2, '0')}:00',
+              hour24: h,
+              dayOffset: d,
+              tempC: (h >= 5 && h <= 8) ? 22 : 29,
+              humidityPct: (h >= 5 && h <= 8) ? 72 : 55,
+              rainMm: d == 1 ? 1.0 : 0.0,
+              rainProbPct: d == 1 ? 80 : 10,
+              windKmh: 7.0,
+              windGustKmh: 10.0,
+              et0Mm: 0.2,
+              modelsCount: 3,
+              rainModelsWetCount: d == 1 ? 3 : 0,
+            ),
+      ];
   return IntegratedWeatherSnapshot(
     id: 'test-v220',
     farmName: 'Fazenda Teste',
@@ -58,7 +79,7 @@ IntegratedWeatherSnapshot _buildTestSnapshot({
     sunsetTime: '18:15',
     highTempC: 30,
     lowTempC: 20,
-    hourlySlots: const [],
+    hourlySlots: defaultSlots,
     daily: daily ??
         const [
           DailyForecastItem(
@@ -170,20 +191,21 @@ void main() {
   });
 
   group('v2.20 Refinements', () {
-    test('Irrigation 7-day selector defaults to Hoje and holds on rainy future day', () {
+    test('Irrigation 5-day selector defaults to Hoje and flags rainy future day', () {
       final snap = _buildTestSnapshot();
       final crop = CropKnowledgeBase.genericFallback;
       final irr = CropDecisionEngine.evaluateIrrigationToday(
         snap,
         crop,
         nowLocal: DateTime(2026, 12, 24, 9),
+        nowUtc: DateTime.utc(2026, 12, 24, 15),
       );
 
-      expect(irr.days.length, 7);
+      expect(irr.days.length, 5);
       expect(irr.days.first.dayOffset, 0);
       expect(irr.days.first.dayLabel, 'Hoje');
       expect(irr.days[1].status, AdvisoryTemporalStatus.unfavorable);
-      expect(irr.days[1].statusLabel, 'Segurar rega');
+      expect(irr.days[1].statusLabel, 'Avaliar solo');
       expect(irr.days[2].status, isNot(AdvisoryTemporalStatus.unfavorable));
     });
 

@@ -63,6 +63,46 @@ class ApiProviderMetadata {
       };
 }
 
+/// Estado explicito de qualidade e idade dos dados meteorologicos (OS-2026-04-R1).
+enum WeatherDataQualityState {
+  freshHighConsensus('fresh_high_consensus', 'Consenso alto'),
+  freshHighDivergence('fresh_high_divergence', 'Divergência entre modelos'),
+  partialSources('partial_sources', 'Fonte única'),
+  fallbackActive('fallback_active', 'Fallback MET Norway'),
+  staleWarning('stale_warning', 'Previsão desatualizada'),
+  insufficientData('insufficient_data', 'Dados insuficientes');
+
+  const WeatherDataQualityState(this.wireValue, this.labelPt);
+  final String wireValue;
+  final String labelPt;
+
+  static WeatherDataQualityState fromWire(Object? raw) {
+    return WeatherDataQualityState.values.firstWhere(
+      (e) => e.wireValue == raw,
+      orElse: () => WeatherDataQualityState.partialSources,
+    );
+  }
+}
+
+/// Nivel categorico de consenso entre modelos NWP (nunca probabilidade de acerto).
+enum TriangulationConsensusLevel {
+  high('high', 'Consenso alto'),
+  moderate('moderate', 'Consenso moderado'),
+  low('low', 'Divergência elevada'),
+  singleSource('single_source', '1 fonte (sem cruzamento)');
+
+  const TriangulationConsensusLevel(this.wireValue, this.labelPt);
+  final String wireValue;
+  final String labelPt;
+
+  static TriangulationConsensusLevel fromWire(Object? raw) {
+    return TriangulationConsensusLevel.values.firstWhere(
+      (e) => e.wireValue == raw,
+      orElse: () => TriangulationConsensusLevel.singleSource,
+    );
+  }
+}
+
 @immutable
 class HourlyWeatherSlot {
   const HourlyWeatherSlot({
@@ -77,6 +117,20 @@ class HourlyWeatherSlot {
     this.weatherCode = 2,
     this.isNight = false,
     this.cloudCoverPct = 0,
+    this.windGustKmh,
+    this.windDirectionDeg,
+    this.dewPointC,
+    this.vpdKpa,
+    this.et0Mm,
+    this.shortwaveRadiationWm2,
+    this.temp80mC,
+    this.modelsCount = 1,
+    this.rainModelsWetCount = 0,
+    this.rainMinMm,
+    this.rainMaxMm,
+    this.windSpreadKmh,
+    this.tempSpreadC,
+    this.hasModelDivergence = false,
   });
 
   factory HourlyWeatherSlot.fromJson(Map<String, dynamic> json) {
@@ -92,6 +146,20 @@ class HourlyWeatherSlot {
       weatherCode: InputSanitizer.parseInt(json['weatherCode']) ?? 2,
       isNight: json['isNight'] == true,
       cloudCoverPct: (InputSanitizer.parseInt(json['cloudCoverPct']) ?? 0).clamp(0, 100),
+      windGustKmh: InputSanitizer.parseDouble(json['windGustKmh']),
+      windDirectionDeg: InputSanitizer.parseInt(json['windDirectionDeg']),
+      dewPointC: InputSanitizer.parseDouble(json['dewPointC']),
+      vpdKpa: InputSanitizer.parseDouble(json['vpdKpa']),
+      et0Mm: InputSanitizer.parseDouble(json['et0Mm']),
+      shortwaveRadiationWm2: InputSanitizer.parseDouble(json['shortwaveRadiationWm2']),
+      temp80mC: InputSanitizer.parseDouble(json['temp80mC']),
+      modelsCount: (InputSanitizer.parseInt(json['modelsCount']) ?? 1).clamp(1, 6),
+      rainModelsWetCount: (InputSanitizer.parseInt(json['rainModelsWetCount']) ?? 0).clamp(0, 6),
+      rainMinMm: InputSanitizer.parseDouble(json['rainMinMm']),
+      rainMaxMm: InputSanitizer.parseDouble(json['rainMaxMm']),
+      windSpreadKmh: InputSanitizer.parseDouble(json['windSpreadKmh']),
+      tempSpreadC: InputSanitizer.parseDouble(json['tempSpreadC']),
+      hasModelDivergence: json['hasModelDivergence'] == true,
     );
   }
 
@@ -106,6 +174,20 @@ class HourlyWeatherSlot {
   final int weatherCode;
   final bool isNight;
   final int cloudCoverPct;
+  final double? windGustKmh;
+  final int? windDirectionDeg;
+  final double? dewPointC;
+  final double? vpdKpa;
+  final double? et0Mm;
+  final double? shortwaveRadiationWm2;
+  final double? temp80mC;
+  final int modelsCount;
+  final int rainModelsWetCount;
+  final double? rainMinMm;
+  final double? rainMaxMm;
+  final double? windSpreadKmh;
+  final double? tempSpreadC;
+  final bool hasModelDivergence;
 
   Map<String, dynamic> toJson() => {
         'isoTime': isoTime,
@@ -119,6 +201,21 @@ class HourlyWeatherSlot {
         'weatherCode': weatherCode,
         'isNight': isNight,
         'cloudCoverPct': cloudCoverPct,
+        if (windGustKmh != null) 'windGustKmh': windGustKmh,
+        if (windDirectionDeg != null) 'windDirectionDeg': windDirectionDeg,
+        if (dewPointC != null) 'dewPointC': dewPointC,
+        if (vpdKpa != null) 'vpdKpa': vpdKpa,
+        if (et0Mm != null) 'et0Mm': et0Mm,
+        if (shortwaveRadiationWm2 != null)
+          'shortwaveRadiationWm2': shortwaveRadiationWm2,
+        if (temp80mC != null) 'temp80mC': temp80mC,
+        'modelsCount': modelsCount,
+        'rainModelsWetCount': rainModelsWetCount,
+        if (rainMinMm != null) 'rainMinMm': rainMinMm,
+        if (rainMaxMm != null) 'rainMaxMm': rainMaxMm,
+        if (windSpreadKmh != null) 'windSpreadKmh': windSpreadKmh,
+        if (tempSpreadC != null) 'tempSpreadC': tempSpreadC,
+        'hasModelDivergence': hasModelDivergence,
       };
 }
 
@@ -636,6 +733,12 @@ class IntegratedWeatherSnapshot {
     required this.providers,
     this.ibgeCode,
     this.alertsSyncedAtUtc,
+    this.modelUpdatedAtUtc,
+    this.dataQuality = WeatherDataQualityState.partialSources,
+    this.consensusLevel = TriangulationConsensusLevel.singleSource,
+    this.activeModelsCount = 1,
+    this.isFallbackProvider = false,
+    this.elevationM,
   });
 
   factory IntegratedWeatherSnapshot.fromJson(Map<String, dynamic> json) {
@@ -661,6 +764,14 @@ class IntegratedWeatherSnapshot {
       alertsSyncedAtUtc: alertsSyncedRaw is String
           ? DateTime.tryParse(alertsSyncedRaw)?.toUtc()
           : null,
+      modelUpdatedAtUtc: json['modelUpdatedAtIso'] is String
+          ? DateTime.tryParse(json['modelUpdatedAtIso'] as String)?.toUtc()
+          : null,
+      dataQuality: WeatherDataQualityState.fromWire(json['dataQuality']),
+      consensusLevel: TriangulationConsensusLevel.fromWire(json['consensusLevel']),
+      activeModelsCount: (InputSanitizer.parseInt(json['activeModelsCount']) ?? 1).clamp(0, 6),
+      isFallbackProvider: json['isFallbackProvider'] == true,
+      elevationM: InputSanitizer.parseDouble(json['elevationM']),
       forecastSource: (json['forecastSource'] ?? 'Open-Meteo API').toString(),
       currentTempC: InputSanitizer.parseDouble(json['currentTempC']) ?? 0,
       feelsLikeC: InputSanitizer.parseDouble(json['feelsLikeC']) ?? 0,
@@ -752,6 +863,12 @@ class IntegratedWeatherSnapshot {
   final double longitude;
   final DateTime syncedAtUtc;
   final DateTime? alertsSyncedAtUtc;
+  final DateTime? modelUpdatedAtUtc;
+  final WeatherDataQualityState dataQuality;
+  final TriangulationConsensusLevel consensusLevel;
+  final int activeModelsCount;
+  final bool isFallbackProvider;
+  final double? elevationM;
   final String forecastSource;
   final double currentTempC;
   final double feelsLikeC;
@@ -801,6 +918,12 @@ class IntegratedWeatherSnapshot {
       longitude: longitude,
       syncedAtUtc: syncedAtUtc,
       alertsSyncedAtUtc: alertsSyncedAtUtc ?? this.alertsSyncedAtUtc,
+      modelUpdatedAtUtc: modelUpdatedAtUtc,
+      dataQuality: dataQuality,
+      consensusLevel: consensusLevel,
+      activeModelsCount: activeModelsCount,
+      isFallbackProvider: isFallbackProvider,
+      elevationM: elevationM,
       forecastSource: forecastSource,
       currentTempC: currentTempC,
       feelsLikeC: feelsLikeC,
@@ -848,6 +971,13 @@ class IntegratedWeatherSnapshot {
         'longitude': longitude,
         'syncedAtIso': syncedAtUtc.toIso8601String(),
         'alertsSyncedAtIso': alertsSyncedAtUtc?.toIso8601String(),
+        if (modelUpdatedAtUtc != null)
+          'modelUpdatedAtIso': modelUpdatedAtUtc!.toIso8601String(),
+        'dataQuality': dataQuality.wireValue,
+        'consensusLevel': consensusLevel.wireValue,
+        'activeModelsCount': activeModelsCount,
+        'isFallbackProvider': isFallbackProvider,
+        if (elevationM != null) 'elevationM': elevationM,
         'forecastSource': forecastSource,
         'currentTempC': currentTempC,
         'feelsLikeC': feelsLikeC,

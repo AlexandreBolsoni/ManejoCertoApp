@@ -6,6 +6,7 @@ import '../core/network/network_providers.dart';
 import 'datasources/remote/firestore_remote_datasource.dart';
 import 'datasources/remote/ibge_remote_datasource.dart';
 import 'datasources/remote/market_remote_datasource.dart';
+import 'datasources/remote/met_norway_datasource.dart';
 import 'datasources/remote/official_alerts_datasource.dart';
 import 'datasources/remote/open_meteo_datasource.dart';
 import 'datasources/remote/postal_remote_datasource.dart';
@@ -14,6 +15,7 @@ import 'local/database_providers.dart';
 import 'repositories/account_preferences_repository.dart';
 import 'repositories/alerts_repository.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/irrigation_level2_repository.dart';
 import 'repositories/locations_repository.dart';
 import 'repositories/market_repository.dart';
 import 'repositories/postal_geo_repository.dart';
@@ -40,6 +42,10 @@ final deviceIdProvider = Provider<String>((ref) => 'mobile-device');
 
 final openMeteoDataSourceProvider = Provider<OpenMeteoDataSource>((ref) {
   return OpenMeteoDataSource(ref.watch(appDioClientProvider));
+});
+
+final metNorwayDataSourceProvider = Provider<MetNorwayDataSource>((ref) {
+  return MetNorwayDataSource(ref.watch(appDioClientProvider));
 });
 
 final rainViewerDataSourceProvider = Provider<RainViewerDataSource>((ref) {
@@ -111,6 +117,7 @@ final weatherRepositoryProvider = Provider<WeatherRepository>((ref) {
   return WeatherRepository(
     db: ref.watch(appDatabaseProvider),
     openMeteo: ref.watch(openMeteoDataSourceProvider),
+    metNorway: ref.watch(metNorwayDataSourceProvider),
     rainViewer: ref.watch(rainViewerDataSourceProvider),
     alertsRepo: ref.watch(alertsRepositoryProvider),
     postalGeo: ref.watch(postalGeoRepositoryProvider),
@@ -118,6 +125,11 @@ final weatherRepositoryProvider = Provider<WeatherRepository>((ref) {
     isOnline: () => ref.read(networkQualityProvider).isOnline,
     isDataSaverActive: () => ref.read(networkQualityProvider).isDataSaverActive,
   );
+});
+
+final irrigationLevel2RepositoryProvider =
+    Provider<IrrigationLevel2Repository>((ref) {
+  return IrrigationLevel2Repository(ref.watch(appDatabaseProvider));
 });
 
 final locationsRepositoryProvider = Provider<LocationsRepository>((ref) {

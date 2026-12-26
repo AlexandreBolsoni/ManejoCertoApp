@@ -1,7 +1,7 @@
 name: manejo_certo
 description: "Manejo Certo - Inteligencia climatica e manejo agricola offline-first"
 publish_to: 'none'
-version: 2.22.3+225
+version: 2.24.0+227
 
 environment:
   sdk: ^3.13.1

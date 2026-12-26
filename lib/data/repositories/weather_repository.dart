@@ -11,12 +11,14 @@ import '../../core/utils/alert_time_parser.dart';
 import '../../core/utils/input_sanitizer.dart';
 import '../../core/utils/result.dart';
 import '../datasources/local/reference_stations_db.dart';
+import '../datasources/remote/met_norway_datasource.dart';
 import '../datasources/remote/open_meteo_datasource.dart';
 import '../datasources/remote/rainviewer_datasource.dart';
 import '../local/app_database.dart';
 import '../models/alert_models.dart';
 import '../models/weather_models.dart';
 import '../sync/outbox_sync_coordinator.dart';
+import '../sync/weather_triangulation_service.dart';
 import 'alerts_repository.dart';
 import 'postal_geo_repository.dart';
 
@@ -38,6 +40,7 @@ class WeatherRepository {
     required this._outbox,
     required this._isOnline,
     required this._isDataSaverActive,
+    this._metNorway,
     Uuid? uuid,
   }) : _uuid = uuid ?? const Uuid();
 
@@ -53,6 +56,7 @@ class WeatherRepository {
 
   final AppDatabase _db;
   final OpenMeteoDataSource _openMeteo;
+  final MetNorwayDataSource? _metNorway;
   final RainViewerDataSource _rainViewer;
   final AlertsRepository _alertsRepo;
   final PostalGeoRepository _postalGeo;
@@ -204,9 +208,79 @@ class WeatherRepository {
     final forecastRes = await _openMeteo.fetchForecast(
       latitude: latitude,
       longitude: longitude,
+      ecoMode: _isDataSaverActive(),
     );
 
     if (forecastRes is Failure<Map<String, dynamic>>) {
+      // Se ha cache relativamente recente (< 6h), preserva cache antes de acionar fallback
+      if (fallbackCached != null &&
+          nowUtc.difference(fallbackCached.fetchedAtUtc) < const Duration(hours: 6)) {
+        return CachedResource(
+          data: fallbackCached.snapshot,
+          origin: DataOrigin.staleCache,
+          fetchedAtUtc: fallbackCached.fetchedAtUtc,
+          validUntilUtc: fallbackCached.fetchedAtUtc.add(forecastTtl),
+          lastError: forecastRes.error,
+        );
+      }
+
+      // Contingencia resiliente via MET Norway 2.0 (apenas fallback, respeitando Expires >= 3h)
+      if (_metNorway != null) {
+        final metRes = await _metNorway.fetchFallbackForecast(
+          latitude: latitude,
+          longitude: longitude,
+          nowUtc: nowUtc,
+        );
+        if (metRes is Success<MetNorwayParsedForecast>) {
+          final alertsRes = stateUf.isNotEmpty
+              ? await _alertsRepo.getAlertsForUf(
+                  stateUf,
+                  forceRefresh: forceAlerts,
+                  nowUtc: nowUtc,
+                )
+              : const CachedResource<List<OfficialCivilDefenseAlert>>(
+                  data: [],
+                  origin: DataOrigin.unavailable,
+                );
+          final officialAlerts = alertsRes.data ?? const <OfficialCivilDefenseAlert>[];
+          final resolvedIbge = _postalGeo
+              .resolveOfflineIbgeCode(
+                city: city,
+                stateUf: stateUf,
+                explicitIbgeCode: ibgeCode,
+              )
+              ?.toString();
+
+          final fallbackSnap = buildMetNorwayFallbackSnapshot(
+            id: cacheId,
+            parsed: metRes.value,
+            farmName: farmName,
+            city: city,
+            stateUf: stateUf,
+            ibgeCode: resolvedIbge ?? ibgeCode,
+            latitude: latitude,
+            longitude: longitude,
+            officialAlerts: officialAlerts,
+            nowUtc: nowUtc,
+          );
+          final validUntil = metRes.value.expiresAtUtc ??
+              nowUtc.add(CachePolicies.metNorwayMinFallbackTtl);
+          await _persistSnapshot(
+            accountId: accountId,
+            locationId: locationId,
+            snapshot: fallbackSnap,
+            validUntilUtc: validUntil,
+          );
+          return CachedResource(
+            data: fallbackSnap,
+            origin: DataOrigin.live,
+            fetchedAtUtc: nowUtc,
+            validUntilUtc: validUntil,
+            lastError: forecastRes.error,
+          );
+        }
+      }
+
       if (fallbackCached != null) {
         return CachedResource(
           data: fallbackCached.snapshot,
@@ -300,15 +374,63 @@ class WeatherRepository {
     final daily = raw['daily'] is Map<String, dynamic>
         ? raw['daily'] as Map<String, dynamic>
         : const <String, dynamic>{};
+    final elevationM = InputSanitizer.parseDouble(raw['elevation']);
+
+    const modelSuffixes = [
+      'ecmwf_ifs025',
+      'gfs_seamless',
+      'icon_seamless',
+    ];
 
     double numAt(Object? list, int idx, double fallback) {
       if (list is! List || idx < 0 || idx >= list.length) return fallback;
       return InputSanitizer.parseDouble(list[idx]) ?? fallback;
     }
 
-    String strAt(Object? list, int idx, String fallback) {
-      if (list is! List || idx < 0 || idx >= list.length) return fallback;
-      return list[idx]?.toString() ?? fallback;
+    /// Le campo numerico de `daily` ou `hourly`, suportando tanto formato simples
+    /// (`precipitation_sum`) quanto multi-modelo sufixado (`precipitation_sum_ecmwf_ifs025`),
+    /// agregando pela **mediana** entre os modelos validos.
+    double multiNumAt(
+      Map<String, dynamic> map,
+      String baseKey,
+      int idx,
+      double fallback,
+    ) {
+      final direct = map[baseKey];
+      if (direct is List) return numAt(direct, idx, fallback);
+      final vals = <double>[];
+      for (final suffix in modelSuffixes) {
+        final list = map['${baseKey}_$suffix'];
+        if (list is List && idx >= 0 && idx < list.length) {
+          final parsed = InputSanitizer.parseDouble(list[idx]);
+          if (parsed != null && parsed.isFinite) vals.add(parsed);
+        }
+      }
+      if (vals.isEmpty) return fallback;
+      vals.sort();
+      final mid = vals.length ~/ 2;
+      return vals.length.isOdd ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2.0;
+    }
+
+    String multiStrAt(
+      Map<String, dynamic> map,
+      String baseKey,
+      int idx,
+      String fallback,
+    ) {
+      final direct = map[baseKey];
+      if (direct is List && idx >= 0 && idx < direct.length) {
+        final v = direct[idx]?.toString() ?? '';
+        if (v.isNotEmpty) return v;
+      }
+      for (final suffix in modelSuffixes) {
+        final list = map['${baseKey}_$suffix'];
+        if (list is List && idx >= 0 && idx < list.length) {
+          final v = list[idx]?.toString() ?? '';
+          if (v.isNotEmpty) return v;
+        }
+      }
+      return fallback;
     }
 
     String extractClock(String iso, String fallback) {
@@ -344,8 +466,8 @@ class WeatherRepository {
                 .round() /
             10;
 
-    final sunriseTime = extractClock(strAt(daily['sunrise'], 0, ''), '05:30');
-    final sunsetTime = extractClock(strAt(daily['sunset'], 0, ''), '18:15');
+    final sunriseTime = extractClock(multiStrAt(daily, 'sunrise', 0, ''), '05:30');
+    final sunsetTime = extractClock(multiStrAt(daily, 'sunset', 0, ''), '18:15');
     final nowBrt = nowUtc.subtract(const Duration(hours: 3));
     final isDay = current['is_day'] != null
         ? (InputSanitizer.parseInt(current['is_day']) ?? 1) == 1
@@ -355,6 +477,29 @@ class WeatherRepository {
             sunsetTime: sunsetTime,
           );
     final wmo = mapWmoCode(currentCode, isNight: !isDay);
+
+    final dailyRain0 =
+        (multiNumAt(daily, 'precipitation_sum', 0, 0) * 10).round() / 10;
+    final dailyRain1 =
+        (multiNumAt(daily, 'precipitation_sum', 1, 0) * 10).round() / 10;
+    final et0DailyOpenMeteo =
+        (multiNumAt(daily, 'et0_fao_evapotranspiration', 0, 0) * 10).round() / 10;
+
+    // Triangulacao horaria multi-modelo real (preserva 00h-23h de Hoje!)
+    final triResult = WeatherTriangulationService.aggregateOpenMeteoHourly(
+      hourly: hourly,
+      fallbackTempC: tempC,
+      fallbackHumidityPct: humidityPct,
+      fallbackWindKmh: windSpeedKmh,
+      fallbackRainTodayMm: dailyRain0,
+      fallbackRainTomorrowMm: dailyRain1,
+      fallbackEt0Mm: et0DailyOpenMeteo,
+      fallbackPressureHpa: pressureHpa,
+      sunriseTime: sunriseTime,
+      sunsetTime: sunsetTime,
+      nowUtc: nowUtc,
+    );
+    final slots = triResult.slots;
 
     final hourlyTimes = hourly['time'] is List
         ? (hourly['time'] as List).map((e) => e.toString()).toList(growable: false)
@@ -366,55 +511,14 @@ class WeatherRepository {
     var startIdx = hourlyTimes.indexWhere((t) => t.startsWith(localHourPrefix));
     if (startIdx < 0) startIdx = 0;
 
-    final todayDateUtc = DateTime.tryParse('${localDatePrefix}T00:00:00Z');
-    final slots = <HourlyWeatherSlot>[];
-    for (var i = startIdx; i < hourlyTimes.length; i++) {
-      final iso = hourlyTimes[i];
-      final datePart = iso.length >= 10 ? iso.substring(0, 10) : localDatePrefix;
-      final hourPart =
-          iso.length >= 13 ? InputSanitizer.parseInt(iso.substring(11, 13)) : null;
-      final slotDate = DateTime.tryParse('${datePart}T00:00:00Z');
-      final dayOffset = (slotDate != null && todayDateUtc != null)
-          ? math.max(0, slotDate.difference(todayDateUtc).inDays)
-          : (i - startIdx) ~/ 24;
-      final h24 = hourPart ?? (nowBrt.hour + (i - startIdx)) % 24;
-      final slotIsNight = (hourly['is_day'] is List && i < (hourly['is_day'] as List).length)
-          ? (InputSanitizer.parseInt((hourly['is_day'] as List)[i]) ?? 1) == 0
-          : AlertTimeParser.isHourNightTime(
-              h24,
-              sunriseTime: sunriseTime,
-              sunsetTime: sunsetTime,
-            );
-      slots.add(
-        HourlyWeatherSlot(
-          isoTime: iso,
-          hour24: h24,
-          dayOffset: dayOffset,
-          tempC: (numAt(hourly['temperature_2m'], i, tempC) * 10).round() / 10,
-          humidityPct:
-              numAt(hourly['relative_humidity_2m'], i, humidityPct.toDouble())
-                  .round()
-                  .clamp(0, 100),
-          rainMm: (numAt(hourly['precipitation'], i, 0) * 10).round() / 10,
-          rainProbPct:
-              numAt(hourly['precipitation_probability'], i, 0).round().clamp(0, 100),
-          windKmh: (numAt(hourly['wind_speed_10m'], i, windSpeedKmh) * 10).round() /
-              10,
-          weatherCode: numAt(hourly['weather_code'], i, 2).round(),
-          isNight: slotIsNight,
-          cloudCoverPct: numAt(hourly['cloud_cover'], i, -1).round().clamp(-1, 100),
-        ),
-      );
-    }
-
     final dailyTimes = daily['time'] is List
         ? (daily['time'] as List).map((e) => e.toString()).toList(growable: false)
         : const <String>[];
     final minTemps = <double>[];
     final maxTemps = <double>[];
     for (var i = 0; i < dailyTimes.length && i < 7; i++) {
-      minTemps.add(numAt(daily['temperature_2m_min'], i, tempC));
-      maxTemps.add(numAt(daily['temperature_2m_max'], i, tempC));
+      minTemps.add(multiNumAt(daily, 'temperature_2m_min', i, tempC));
+      maxTemps.add(multiNumAt(daily, 'temperature_2m_max', i, tempC));
     }
     final globalMin =
         minTemps.isEmpty ? tempC - 4 : minTemps.reduce(math.min);
@@ -441,13 +545,14 @@ class WeatherRepository {
               .round()
               .clamp(rangeStart + 2, math.max(rangeStart + 2, rangeStart + rangeWidth - 2))
           : null;
-      final dayCode = numAt(daily['weather_code'], i, 2).round();
+      final dayCode = multiNumAt(daily, 'weather_code', i, 2).round();
       final dayRainProb =
-          numAt(daily['precipitation_probability_max'], i, 0).round().clamp(0, 100);
-      final dayRainSum = (numAt(daily['precipitation_sum'], i, 0) * 10).round() / 10;
-      final sunshineSec = numAt(daily['sunshine_duration'], i, -1);
+          multiNumAt(daily, 'precipitation_probability_max', i, 0).round().clamp(0, 100);
+      final dayRainSum =
+          (multiNumAt(daily, 'precipitation_sum', i, 0) * 10).round() / 10;
+      final sunshineSec = multiNumAt(daily, 'sunshine_duration', i, -1);
       final dayWindMax =
-          ((numAt(daily['wind_speed_10m_max'], i, windSpeedKmh)) * 10).round() / 10;
+          ((multiNumAt(daily, 'wind_speed_10m_max', i, windSpeedKmh)) * 10).round() / 10;
       final daySlots = slots
           .where((s) => s.dayOffset == i)
           .toList(growable: false);
@@ -496,13 +601,12 @@ class WeatherRepository {
       );
     }
 
-    final todayRainMm = (numAt(daily['precipitation_sum'], 0, 0) * 10).round() / 10;
-    final tomorrowRainMm =
-        (numAt(daily['precipitation_sum'], 1, 0) * 10).round() / 10;
-    final uvIndex = numAt(daily['uv_index_max'], 0, 0).round();
+    final todayRainMm = triResult.todayRainMm;
+    final tomorrowRainMm = triResult.tomorrowRainMm;
+    final uvIndex = multiNumAt(daily, 'uv_index_max', 0, 0).round();
     final et0OpenMeteo =
-        (numAt(daily['et0_fao_evapotranspiration'], 0, 0) * 10).round() / 10;
-    final visMeters = numAt(hourly['visibility'], startIdx, 10000);
+        triResult.todayEt0Mm > 0 ? triResult.todayEt0Mm : et0DailyOpenMeteo;
+    final visMeters = multiNumAt(hourly, 'visibility', startIdx, 10000);
     final visibilityKm = math.max(1, (visMeters / 1000).round());
 
     var upcomingThunder = false;
@@ -510,11 +614,11 @@ class WeatherRepository {
     final end2h = math.min(hourlyTimes.length, startIdx + 2);
     final end4h = math.min(hourlyTimes.length, startIdx + 4);
     for (var i = startIdx; i < end4h; i++) {
-      final hc = numAt(hourly['weather_code'], i, 0).round();
+      final hc = multiNumAt(hourly, 'weather_code', i, 0).round();
       // Considera trovoada iminente apenas nas proximas 2 horas (evita falso
       // aviso visual em ceu nublado quando ha previsao apenas bem mais tarde).
       if (i < end2h && hc >= 95 && hc <= 99) upcomingThunder = true;
-      final cape = numAt(hourly['cape'], i, 0).round();
+      final cape = multiNumAt(hourly, 'cape', i, 0).round();
       if (cape > maxCape) maxCape = cape;
     }
 
@@ -566,17 +670,9 @@ class WeatherRepository {
       et0OpenMeteo: et0OpenMeteo,
       nowUtc: nowUtc,
     );
-    final triangulation = _computeIdwTriangulation(
-      latitude: latitude,
-      longitude: longitude,
-      openMeteoTemp: tempC,
-      openMeteoHumidity: humidityPct,
-      openMeteoWind: windSpeedKmh,
-      openMeteoRain: todayRainMm,
-      openMeteoPressure: pressureHpa,
-      inmet: closestInmet,
-      ana: anaHydro,
-    );
+    // OS-2026-04-R1: TriangulationReport reflete os modelos NWP reais (ECMWF/GFS/ICON),
+    // sem clonar leituras Open-Meteo como se fossem estacoes INMET/ANA ao vivo.
+    final triangulation = triResult.report;
 
     final providers = ReferenceStationsDb.officialDataSources.map((p) {
       if (p.id == 'open_meteo' || p.id == 'official_alerts') {
@@ -595,7 +691,14 @@ class WeatherRepository {
       longitude: longitude,
       syncedAtUtc: nowUtc,
       alertsSyncedAtUtc: nowUtc,
-      forecastSource: 'Open-Meteo API',
+      dataQuality: triResult.dataQuality,
+      consensusLevel: triResult.consensusLevel,
+      activeModelsCount: triResult.activeModelsCount,
+      isFallbackProvider: false,
+      elevationM: elevationM,
+      forecastSource: triResult.activeModelsCount >= 2
+          ? 'Open-Meteo (${triResult.activeModelsCount} modelos · CC BY 4.0)'
+          : 'Open-Meteo API (CC BY 4.0)',
       currentTempC: (tempC * 10).round() / 10,
       feelsLikeC: (feelsLikeC * 10).round() / 10,
       conditionText: wmo.label,
@@ -614,7 +717,7 @@ class WeatherRepository {
       visibilityKm: visibilityKm,
       todayRainMm: todayRainMm,
       tomorrowRainMm: tomorrowRainMm,
-      et0Mm: embrapa.et0PenmanMm,
+      et0Mm: et0OpenMeteo,
       sunriseTime: sunriseTime,
       sunsetTime: sunsetTime,
       highTempC: dailyItems.isNotEmpty ? dailyItems.first.maxTempC : tempC.round(),
@@ -637,6 +740,193 @@ class WeatherRepository {
         summary: lightningSummary,
       ),
       providers: providers,
+    );
+  }
+
+  /// Monta snapshot de contingencia a partir do fallback MET Norway 2.0.
+  /// Exposto como publico para testes de contrato sem rede.
+  IntegratedWeatherSnapshot buildMetNorwayFallbackSnapshot({
+    required String id,
+    required MetNorwayParsedForecast parsed,
+    required String farmName,
+    required String city,
+    required String stateUf,
+    required double latitude,
+    required double longitude,
+    required List<OfficialCivilDefenseAlert> officialAlerts,
+    required DateTime nowUtc,
+    String? ibgeCode,
+  }) {
+    final nowBrt = nowUtc.subtract(const Duration(hours: 3));
+    final isDay = !AlertTimeParser.isHourNightTime(nowBrt.hour);
+    final currentCode = parsed.hourlySlots.isNotEmpty
+        ? parsed.hourlySlots.first.weatherCode
+        : (parsed.cloudCoverPct >= 80 ? 3 : 2);
+    final wmo = mapWmoCode(currentCode, isNight: !isDay);
+    final deltaT = Psychrometrics.calculateDeltaTStull(
+      parsed.currentTempC,
+      parsed.humidityPct.toDouble(),
+    );
+    final windCardinal =
+        InputSanitizer.degToCardinalPt(parsed.windDirectionDeg.toDouble());
+
+    final dailyItems = <DailyForecastItem>[];
+    final todayWeekday = nowBrt.weekday % 7;
+    for (var dayOffset = 0; dayOffset < 5; dayOffset++) {
+      final daySlots = parsed.hourlySlots
+          .where((s) => s.dayOffset == dayOffset)
+          .toList(growable: false);
+      if (daySlots.isEmpty) continue;
+      final minT = daySlots.map((s) => s.tempC).reduce(math.min).round();
+      final maxT = daySlots.map((s) => s.tempC).reduce(math.max).round();
+      final rainSum =
+          (daySlots.fold<double>(0.0, (a, s) => a + s.rainMm) * 10).round() / 10;
+      final maxRainProb =
+          daySlots.map((s) => s.rainProbPct).reduce(math.max);
+      final maxWind = daySlots.map((s) => s.windKmh).reduce(math.max);
+      final dayDt = nowBrt.add(Duration(days: dayOffset));
+      final dateIso =
+          '${dayDt.year}-${dayDt.month.toString().padLeft(2, '0')}-${dayDt.day.toString().padLeft(2, '0')}';
+      dailyItems.add(
+        DailyForecastItem(
+          dateIso: dateIso,
+          dayLabel: dayOffset == 0
+              ? 'Hoje'
+              : _shortDaysPt[(todayWeekday + dayOffset) % 7],
+          iconName: rainSum >= 1.0 ? 'cloudRain' : wmo.icon,
+          conditionLabel: rainSum >= 1.0 ? 'Chuva prevista' : wmo.label,
+          cloudCoverPct: parsed.cloudCoverPct,
+          windMaxKmh: maxWind,
+          rainProbPct: maxRainProb,
+          rainSumMm: rainSum,
+          minTempC: minT,
+          maxTempC: maxT,
+          rangeStartPct: 12,
+          rangeWidthPct: 60,
+          currentDotPct: dayOffset == 0 ? 45 : null,
+        ),
+      );
+    }
+
+    final nearbyStations = resolveNearbyInmetStations(
+      latitude: latitude,
+      longitude: longitude,
+      liveTemp: parsed.currentTempC,
+      liveHumidity: parsed.humidityPct,
+      livePressure: parsed.pressureHpa,
+      liveWind: parsed.windSpeedKmh,
+      limit: 5,
+    );
+    final closestInmet = nearbyStations.first;
+    final anaHydro = resolveAnaHydroStation(city, rain24hMm: parsed.todayRainMm);
+    final et0Estimate =
+        ((Psychrometrics.calculateVpdKpa(parsed.currentTempC, parsed.humidityPct.toDouble()) *
+                    2.6 +
+                1.2) *
+            10)
+            .round() /
+        10;
+    final embrapa = _buildEmbrapaTelemetry(
+      tempC: parsed.currentTempC,
+      humidityPct: parsed.humidityPct,
+      windKmh: parsed.windSpeedKmh,
+      rainTodayMm: parsed.todayRainMm,
+      et0OpenMeteo: et0Estimate,
+      nowUtc: nowUtc,
+    );
+
+    final quality = WeatherTriangulationService.evaluateDataQuality(
+      syncedAtUtc: nowUtc,
+      modelUpdatedAtUtc: parsed.modelUpdatedAtUtc,
+      nowUtc: nowUtc,
+      activeModelsCount: 1,
+      isFallbackProvider: true,
+      hasHighDivergence: false,
+      hasHourlyData: parsed.hourlySlots.isNotEmpty,
+    );
+
+    return IntegratedWeatherSnapshot(
+      id: id,
+      farmName: farmName,
+      city: city,
+      stateUf: stateUf,
+      ibgeCode: ibgeCode,
+      latitude: latitude,
+      longitude: longitude,
+      syncedAtUtc: nowUtc,
+      alertsSyncedAtUtc: nowUtc,
+      modelUpdatedAtUtc: parsed.modelUpdatedAtUtc,
+      dataQuality: quality,
+      consensusLevel: TriangulationConsensusLevel.singleSource,
+      activeModelsCount: 1,
+      isFallbackProvider: true,
+      elevationM: parsed.elevationM,
+      forecastSource: 'MET Norway (Fallback · CC BY 4.0)',
+      currentTempC: parsed.currentTempC,
+      feelsLikeC: parsed.currentTempC,
+      conditionText: wmo.label,
+      conditionIcon: wmo.icon,
+      weatherCode: currentCode,
+      isDay: isDay,
+      humidityPct: parsed.humidityPct,
+      dewPointC: parsed.dewPointC,
+      deltaTStullC: deltaT,
+      pressureHpa: parsed.pressureHpa,
+      windSpeedKmh: parsed.windSpeedKmh,
+      windGustKmh: parsed.windSpeedKmh,
+      windDirectionDeg: parsed.windDirectionDeg,
+      windCardinal: windCardinal,
+      uvIndex: 0,
+      visibilityKm: 10,
+      todayRainMm: parsed.todayRainMm,
+      tomorrowRainMm: parsed.tomorrowRainMm,
+      et0Mm: et0Estimate,
+      sunriseTime: '05:30',
+      sunsetTime: '18:15',
+      highTempC:
+          dailyItems.isNotEmpty ? dailyItems.first.maxTempC : parsed.currentTempC.round(),
+      lowTempC:
+          dailyItems.isNotEmpty ? dailyItems.first.minTempC : parsed.currentTempC.round(),
+      hourlySlots: parsed.hourlySlots,
+      daily: dailyItems,
+      inmetStation: closestInmet,
+      nearbyStations: nearbyStations,
+      anaHydro: anaHydro,
+      embrapa: embrapa,
+      triangulation: TriangulationReport(
+        confidencePct: 65,
+        tempSpreadC: 0,
+        triangulatedTempC: parsed.currentTempC,
+        triangulatedHumidityPct: parsed.humidityPct,
+        triangulatedWindKmh: parsed.windSpeedKmh,
+        triangulatedRainMm: parsed.todayRainMm,
+        triangulatedPressureHpa: parsed.pressureHpa,
+        methodLabel:
+            'Contingência MET Norway Locationforecast 2.0 (horário até ~48h; sem rajadas)',
+        sources: [
+          TriangulationSourceWeight(
+            id: 'met_norway_fallback',
+            name: 'MET Norway 2.0 (Fallback)',
+            weightPct: 100,
+            tempC: parsed.currentTempC,
+            humidityPct: parsed.humidityPct,
+            windKmh: parsed.windSpeedKmh,
+            rainMm: parsed.todayRainMm,
+            status: 'live',
+          ),
+        ],
+      ),
+      officialAlerts: officialAlerts,
+      lightningRisk: const LiveLightningTelemetry(
+        activeNow: false,
+        upcomingSoon: false,
+        wmoCode: 2,
+        capeJkg: 0,
+        currentRainMmH: 0,
+        riskLevel: 'none',
+        summary: 'Modo contingência MET Norway (sem telemetria CAPE).',
+      ),
+      providers: ReferenceStationsDb.officialDataSources,
     );
   }
 
@@ -880,120 +1170,27 @@ class WeatherRepository {
     required double et0OpenMeteo,
     required DateTime nowUtc,
   }) {
-    final vpdKpa = Psychrometrics.calculateVpdKpa(tempC, humidityPct.toDouble());
-    final et0Calc =
-        ((et0OpenMeteo * 0.7 + (vpdKpa * 2.4 + 1.1) * 0.3) * 10).round() / 10;
-    final waterBalance = ((rainTodayMm - et0Calc) * 10).round() / 10;
-    final soilMoisture =
-        (48 + waterBalance * 2.5 + humidityPct * 0.18).round().clamp(24, 94);
-    final driftRisk = (windKmh > 14 || humidityPct < 45)
+    // OS-2026-04-R1: usa ET0 FAO-56 diretamente do modelo sem adulteracao por VPD.
+    // `soilMoisturePct` mantido apenas por retrocompatibilidade de schema e NAO e
+    // usado para vetar irrigacao (nao existe calibracao de textura/solo local).
+    final et0Direct = (et0OpenMeteo * 10).round() / 10;
+    final waterBalance = ((rainTodayMm - et0Direct) * 10).round() / 10;
+    final driftRisk = (windKmh > 15 || humidityPct < 45)
         ? 'Alto'
-        : (windKmh > 9 || humidityPct < 55)
+        : (windKmh > 10 || humidityPct < 55)
             ? 'Moderado'
             : 'Baixo';
     final summary = waterBalance < -1.5
-        ? 'Déficit hídrico estimado de ${waterBalance.abs()} mm (ET₀ $et0Calc mm).'
-        : 'Balanço hídrico estimado positivo (+$waterBalance mm).';
+        ? 'Demanda atmosférica estimada de ${et0Direct.toStringAsFixed(1)} mm (modelo NWP).'
+        : 'Chuva prevista cobre a demanda evaporativa de referência ($et0Direct mm).';
 
     return EmbrapaAgritempoTelemetry(
-      et0PenmanMm: et0Calc,
+      et0PenmanMm: et0Direct,
       waterBalanceMm: waterBalance,
-      soilMoisturePct: soilMoisture,
+      soilMoisturePct: 0,
       driftRiskLabel: driftRisk,
       agronomicSummary: summary,
       updatedAtIso: nowUtc.toIso8601String(),
-    );
-  }
-
-  TriangulationReport _computeIdwTriangulation({
-    required double latitude,
-    required double longitude,
-    required double openMeteoTemp,
-    required int openMeteoHumidity,
-    required double openMeteoWind,
-    required double openMeteoRain,
-    required int openMeteoPressure,
-    required InmetStationTelemetry inmet,
-    required AnaHydroStationTelemetry ana,
-  }) {
-    final ifesDist = InputSanitizer.haversineKm(
-      latitude,
-      longitude,
-      ReferenceStationsDb.ifesSantaTeresaLat,
-      ReferenceStationsDb.ifesSantaTeresaLon,
-    );
-    const wOpenRaw = 0.55;
-    final wInmetRaw = 1 / math.pow(math.max(1.0, inmet.distanceKm) + 4, 1.25);
-    const wAnaRaw = 0.06;
-    final total = wOpenRaw + wInmetRaw + wAnaRaw;
-
-    final wOpen = wOpenRaw / total;
-    final wInmet = wInmetRaw / total;
-    final wAna = wAnaRaw / total;
-
-    final triTemp =
-        ((openMeteoTemp * (wOpen + wAna) + inmet.temperatureC * wInmet) * 10)
-                .round() /
-            10;
-    final triHum =
-        (openMeteoHumidity * (wOpen + wAna) + inmet.humidityPct * wInmet).round();
-    final triWind =
-        ((openMeteoWind * (wOpen + wAna) + inmet.windSpeedKmh * wInmet) * 10)
-                .round() /
-            10;
-    final triRain = ((openMeteoRain * wOpen +
-                    inmet.rain24hMm * wInmet +
-                    ana.accumulatedRain24hMm * wAna) *
-                10)
-            .round() /
-        10;
-    final triPress =
-        (openMeteoPressure * (wOpen + wAna) + inmet.pressureHpa * wInmet).round();
-    final spread = ((openMeteoTemp - inmet.temperatureC).abs() * 10).round() / 10;
-
-    return TriangulationReport(
-      confidencePct: (96 - spread * 2.5).round().clamp(78, 98),
-      tempSpreadC: spread,
-      triangulatedTempC: triTemp,
-      triangulatedHumidityPct: triHum,
-      triangulatedWindKmh: triWind,
-      triangulatedRainMm: triRain,
-      triangulatedPressureHpa: triPress,
-      methodLabel:
-          'Open-Meteo (ao vivo) + ponderação local de referência (IFES $ifesDist km sem chave no app)',
-      sources: [
-        TriangulationSourceWeight(
-          id: 'open_meteo',
-          name: 'Open-Meteo (ECMWF / GFS)',
-          weightPct: (wOpen * 100).round(),
-          tempC: openMeteoTemp,
-          humidityPct: openMeteoHumidity,
-          windKmh: openMeteoWind,
-          rainMm: openMeteoRain,
-          status: 'live',
-        ),
-        TriangulationSourceWeight(
-          id: 'inmet',
-          name: 'INMET ${inmet.stationCode} (referência)',
-          weightPct: (wInmet * 100).round(),
-          tempC: inmet.temperatureC,
-          humidityPct: inmet.humidityPct,
-          windKmh: inmet.windSpeedKmh,
-          rainMm: inmet.rain24hMm,
-          distanceKm: inmet.distanceKm,
-          status: 'calibrated',
-        ),
-        TriangulationSourceWeight(
-          id: 'ana_hidroweb',
-          name: 'ANA HidroWeb ${ana.stationCode} (referência)',
-          weightPct: (wAna * 100).round(),
-          tempC: openMeteoTemp,
-          humidityPct: openMeteoHumidity,
-          windKmh: openMeteoWind,
-          rainMm: ana.accumulatedRain24hMm,
-          status: 'calibrated',
-        ),
-      ],
     );
   }
 

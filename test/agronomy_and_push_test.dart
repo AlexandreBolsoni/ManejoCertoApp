@@ -162,7 +162,7 @@ void main() {
       expect(eval.deltaTStullC, isNot(closeTo((100 - 50) / 5.0, 0.2)));
     });
 
-    test('segura irrigacao quando ha confirmacao local de chuva forte', () {
+    test('sinaliza avaliacao de solo quando ha confirmacao local de chuva forte', () {
       final snap = _sampleSnapshot(todayRainMm: 0);
       final digest = CropDecisionEngine.buildCropAdvisoryDigest(
         telemetry: snap,
@@ -170,10 +170,13 @@ void main() {
         cropNameOrId: 'Café Conilon',
         recentRainConfirmation: LocalRainConfirmationKind.heavyRain,
         nowLocal: DateTime(2026, 12, 22, 7, 0),
+        nowUtc: DateTime.utc(2026, 12, 22, 10, 0),
       );
       expect(digest.irrigation.status, AdvisoryTemporalStatus.unfavorable);
-      expect(digest.irrigation.statusLabel, 'Segurar rega');
-      expect(digest.spraying.days.length, 7);
+      expect(digest.irrigation.statusLabel, 'Avaliar solo');
+      expect(digest.spraying.days.length, 5);
+      // Sem slots horarios reais, pulverizacao retorna estado explicito Indeterminado
+      expect(digest.spraying.decisionState, SprayDecisionState.indeterminate);
     });
   });
 

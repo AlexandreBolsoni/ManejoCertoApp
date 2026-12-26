@@ -2,8 +2,19 @@
 class CachePolicies {
   const CachePolicies._();
 
-  static const Duration forecastTtl = Duration(minutes: 30);
-  static const Duration forecastEcoTtl = Duration(minutes: 60);
+  /// Open-Meteo multi-modelo (OS-2026-04-R1): ciclos NWP rodam a cada 6h;
+  /// 60 min normal / 120 min Eco reduzem cota fracionaria sem perda de frescor.
+  static const Duration forecastTtl = Duration(minutes: 60);
+  static const Duration forecastEcoTtl = Duration(minutes: 120);
+
+  /// MET Norway Locationforecast 2.0 (fallback fora da regiao nordica):
+  /// documentacao oficial recomenda intervalo minimo >= 3h e respeito ao header `Expires`.
+  static const Duration metNorwayMinFallbackTtl = Duration(hours: 3);
+
+  /// Limites maximos de idade do snapshot para decisao agronômica segura.
+  static const Duration maxAgeForSprayDecision = Duration(hours: 12);
+  static const Duration maxAgeForIrrigationDecision = Duration(hours: 24);
+  static const Duration staleWarningAge = Duration(hours: 3);
 
   static const Duration alertsTtl = Duration(minutes: 15);
   static const Duration alertsEcoTtl = Duration(minutes: 30);

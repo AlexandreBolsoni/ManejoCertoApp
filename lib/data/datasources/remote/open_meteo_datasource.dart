@@ -28,6 +28,7 @@ class OpenMeteoDataSource {
   Future<Result<Map<String, dynamic>>> fetchForecast({
     required double latitude,
     required double longitude,
+    bool ecoMode = false,
     CancelToken? cancelToken,
   }) async {
     if (isForecastInCooldown) {
@@ -40,16 +41,33 @@ class OpenMeteoDataSource {
       );
     }
 
+    // Trunca para 4 casas decimais (~11m) para alinhamento espacial e melhor cache.
+    final latStr = latitude.toStringAsFixed(4);
+    final lonStr = longitude.toStringAsFixed(4);
+
+    // OS-2026-04-R1:
+    // - Modo normal: 3 modelos NWP distintos (ECMWF IFS 0.25°, NOAA GFS, DWD ICON)
+    //   com variaveis verificadas em sonda ao vivo para o ES (`2026-12-26`).
+    //   Obs.: `temperature_80m` e retornada por GFS/ICON (ECMWF retorna null, tratado no parser).
+    //   `soil_moisture` nao e solicitado para veto por incompatibilidade de profundidades e
+    //   ausencia de textura/calibracao local do solo.
+    // - Modo Economia de Dados: 1 modelo (`best_match`) para reduzir banda e cota fracionaria.
+    final modelsParam =
+        ecoMode ? '' : '&models=ecmwf_ifs025,gfs_seamless,icon_seamless';
+    final hourlyVars = ecoMode
+        ? 'temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,visibility,cape,cloud_cover,vapour_pressure_deficit,et0_fao_evapotranspiration'
+        : 'temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,visibility,cape,cloud_cover,shortwave_radiation,vapour_pressure_deficit,et0_fao_evapotranspiration,temperature_80m';
+
     final url =
-        'https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude'
+        'https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr'
         '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,is_day,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover'
-        '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,visibility,cape,cloud_cover'
+        '&hourly=$hourlyVars'
         '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max'
-        '&timezone=America%2FSao_Paulo&forecast_days=7';
+        '$modelsParam&timezone=America%2FSao_Paulo&forecast_days=7';
 
     final res = await _client.getJsonWithRetry(
       url,
-      timeout: const Duration(seconds: 8),
+      timeout: Duration(seconds: ecoMode ? 8 : 11),
       cancelToken: cancelToken,
     );
 

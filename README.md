@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.22.3-15803D?style=flat-square" alt="Versão v2.22.3" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.0-15803D?style=flat-square" alt="Versão v2.24.0" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,16 +23,17 @@
 
 ---
 
-## Download Direto (Android) — `v2.22.3`
+## Download Direto (Android) — `v2.24.0`
 
 > **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk` · última release publicada)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.22.3`** (104 testes validados · `flutter analyze` com 0 alertas).
-- **Novidades da `v2.22.3`:**
-  - **Pop-up de atualização acima da navegação + botão Minimizar:** todos os modais agora abrem sobre a barra inferior e o botão `Choveu?`; durante o download da atualização, é possível minimizar e continuar navegando com uma pílula flutuante de progresso até ficar pronto para instalar em 1 toque.
-  - **Alertas resolvidos persistentes com reabertura automática:** alertas resolvidos/apagados não voltam nem renotificam enquanto não mudarem; se o INMET/Defesa Civil atualizar a vigência ou severidade, o alerta reabre automaticamente com selo **Atualizado pelo órgão** e dispara um novo aviso.
-  - **Cards de Irrigação e Pulverização com 5 dias fixos:** os 5 dias (`Hoje` + 4 próximos) agora ocupam larguras idênticas em linha única sem rolagem lateral.
+- **Versão atual na branch `main`:** **`v2.24.0`** (120 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v2.24.0`:**
+  - **Triangulação multi-modelo real + contingência:** Open-Meteo consultando **3 modelos NWP** (`ECMWF IFS 0.25°`, `NOAA GFS` e `DWD ICON`) com pesos iguais (`1/3`), mediana robusta, separação de consenso de ocorrência vs. volume de chuva e **MET Norway 2.0** como fallback de contingência (`Expires` ≥ 3h, `CC BY 4.0`).
+  - **Irrigação Nível 1 + Nível 2 (Balanço Hídrico FAO-56):** configuração opcional por talhão (sistema de irrigação, estágio fenológico com `Kc` real, textura do solo `TAW`/`RAW` e profundidade radicular), registro manual de regas (`mm`), barra de reserva FAO-56, 0/1/2 oportunidades operacionais alternativas e comparativo claro entre janela encerrada hoje, próxima opção hoje e amanhã cedo (`★ Amanhã · Melhor opção ›`).
+  - **Pulverização (5 dias fixos + 3 estados):** estados explícitos (*Favorável nos critérios*, *Desfavorável* e *Indeterminado*), 1 janela contínua (`2h–4h`) por dia, `★ Melhor dia` excluindo Hoje quando encerrado, rótulo visual **`Condição da gota (ΔT)`** (Stull 2011 sem piso artificial `0,5 °C`), horas reais sem chuva da previsão, rajadas + direção do vento, alertas filtrados por geocode IBGE, triagem auxiliar de inversão térmica e aviso de bula.
+  - **Simetria `2 × 2` acessível, correção `"Choveu?"` e Widgets unificados:** mini-cards em Grade `2 × 2` sem overflow até `textScaler 1.6×`, relatos de chuva isolados por fazenda e revogáveis, e Widgets Android 100% alinhados aos motores da tela Hoje.
 - **Autoatualização dentro do app (a partir da `v2.22.0`):** o aplicativo compara automaticamente a versão instalada com a última release do GitHub, baixa o APK com barra de progresso, valida o SHA-256 e abre o instalador oficial do Android direto pelo app (também disponível em **Mais → Versão e Atualização**).
 - Sempre que uma nova tag `v*` é publicada no GitHub Releases, o botão verde acima atualiza automaticamente o número da versão e o link direto do APK — sem versionar binários pesados no Git.
 

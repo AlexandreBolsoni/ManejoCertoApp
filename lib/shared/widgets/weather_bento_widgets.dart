@@ -6,7 +6,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_theme_extension.dart';
 
 /// Barra `.irrigation-zone-timeline` da Biblia Visual (§8.2):
-/// mostra o trilho 0h–24h, janela ideal destacada, marcador "Agora" e ticks.
+/// mostra o trilho 0h–24h, 1 ou 2 janelas destacadas, marcador "Agora" e ticks.
 class IrrigationZoneTimeline extends StatelessWidget {
   const IrrigationZoneTimeline({
     super.key,
@@ -14,12 +14,20 @@ class IrrigationZoneTimeline extends StatelessWidget {
     required this.endHour,
     this.nowHour,
     this.highlightColor,
+    this.secondaryStartHour,
+    this.secondaryEndHour,
+    this.secondaryColor,
+    this.isPrimaryDimmed = false,
   });
 
   final double startHour;
   final double endHour;
   final double? nowHour;
   final Color? highlightColor;
+  final double? secondaryStartHour;
+  final double? secondaryEndHour;
+  final Color? secondaryColor;
+  final bool isPrimaryDimmed;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +35,12 @@ class IrrigationZoneTimeline extends StatelessWidget {
     final activeColor = highlightColor ?? mc.brandPrimary;
     final leftFrac = (startHour / 24.0).clamp(0.0, 1.0);
     final rightFrac = (endHour / 24.0).clamp(leftFrac + 0.04, 1.0);
+    final secLeftFrac = secondaryStartHour != null
+        ? (secondaryStartHour! / 24.0).clamp(0.0, 1.0)
+        : null;
+    final secRightFrac = (secLeftFrac != null && secondaryEndHour != null)
+        ? (secondaryEndHour! / 24.0).clamp(secLeftFrac + 0.04, 1.0)
+        : null;
     final nowFrac = nowHour != null ? (nowHour! / 24.0).clamp(0.0, 1.0) : null;
 
     return Column(
@@ -53,11 +67,25 @@ class IrrigationZoneTimeline extends StatelessWidget {
                     child: Container(
                       height: 8,
                       decoration: BoxDecoration(
-                        color: activeColor,
+                        color: isPrimaryDimmed
+                            ? activeColor.withValues(alpha: 0.38)
+                            : activeColor,
                         borderRadius: AppRadii.pillBorder,
                       ),
                     ),
                   ),
+                  if (secLeftFrac != null && secRightFrac != null)
+                    Positioned(
+                      left: w * secLeftFrac,
+                      width: math.max(12, w * (secRightFrac - secLeftFrac)),
+                      child: Container(
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: secondaryColor ?? mc.brandPrimary,
+                          borderRadius: AppRadii.pillBorder,
+                        ),
+                      ),
+                    ),
                   if (nowFrac != null)
                     Positioned(
                       left: (w * nowFrac - 6).clamp(0.0, math.max(0.0, w - 12)),
