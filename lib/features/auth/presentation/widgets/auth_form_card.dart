@@ -16,7 +16,10 @@ const String _googleLogoSvg = '''
 </svg>
 ''';
 
-/// Cartao de autenticacao fiel a `ManejoCerto/src/modules/auth/views/AuthFormCard.tsx`.
+/// Cartao de autenticacao e cadastro redesenhado com simetria rigorosa:
+/// - Ritmo vertical de 8pt e rotulos externos uniformes acima de TODOS os campos;
+/// - Alternador segmentado 50/50 (`Entrar` | `Criar conta`);
+/// - Contraste alto e acessivel para telas de 360dp ate 2.0x textScaler.
 class AuthFormCard extends ConsumerStatefulWidget {
   const AuthFormCard({
     super.key,
@@ -126,25 +129,31 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
       AuthFormMode.register => 'Crie sua conta gratuita',
       AuthFormMode.login => 'Acesse sua propriedade',
     };
-    final subtitle = _mode == AuthFormMode.reset
-        ? 'Informe o e-mail cadastrado para receber o link de redefinição.'
-        : 'Entre com Google, crie sua conta simples ou acesse o resumo como visitante.';
+    final subtitle = switch (_mode) {
+      AuthFormMode.reset =>
+        'Digite o e-mail cadastrado para receber o link de redefinição.',
+      AuthFormMode.register =>
+        'Salve suas áreas, culturas e alertas sincronizados com segurança.',
+      AuthFormMode.login =>
+        'Entre com Google, e-mail ou continue como visitante.',
+    };
 
     return AppCard(
-      highlighted: true,
-      borderRadius: BorderRadius.circular(AppRadii.hero),
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+      highlighted: false,
+      borderRadius: BorderRadius.circular(24),
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
       child: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Center(child: BrandLogo(height: 36)),
-            const SizedBox(height: 12),
             Text(
               title,
-              style: context.mcText.headlineSmall,
+              style: context.mcText.headlineSmall?.copyWith(
+                color: mc.textPrimary,
+                fontWeight: FontWeight.w800,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
@@ -161,8 +170,7 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 isError: false,
                 isWarning: true,
                 message:
-                    'Firebase ainda não configurado neste build (--dart-define). '
-                    'Você pode navegar como visitante e validar a experiência offline.',
+                    'Firebase ainda não configurado neste build. Você pode navegar como visitante.',
               ),
             ],
             if (widget.isOffline) ...[
@@ -171,7 +179,7 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 isError: false,
                 isWarning: true,
                 message:
-                    'Sem conexão com a internet. Login remoto e redefinição exigem rede.',
+                    'Sem conexão com a internet. Login e cadastro exigem rede.',
               ),
             ],
             const SizedBox(height: 18),
@@ -199,8 +207,8 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
             if (_mode != AuthFormMode.reset) ...[
               _GoogleAuthButton(
                 label: _mode == AuthFormMode.login
-                    ? 'Entrar rápido com Google'
-                    : 'Cadastrar rápido com Google',
+                    ? 'Continuar com Google'
+                    : 'Cadastrar com Google',
                 enabled: !busy && !widget.isOffline,
                 onPressed: _googleSignIn,
               ),
@@ -213,13 +221,11 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Text(
-                        _mode == AuthFormMode.login
-                            ? 'ou entre com e-mail e senha'
-                            : 'ou preencha seu cadastro simples',
+                        'ou com e-mail',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: context.mcText.bodySmall?.copyWith(
+                        style: context.mcText.labelSmall?.copyWith(
                           color: mc.textMuted,
                           fontWeight: FontWeight.w600,
                         ),
@@ -232,6 +238,8 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
               const SizedBox(height: 16),
             ],
             if (_mode == AuthFormMode.register) ...[
+              const _UniformFieldLabel(label: 'Nome completo'),
+              const SizedBox(height: 6),
               TextFormField(
                 controller: _nameCtrl,
                 enabled: !busy,
@@ -239,7 +247,6 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 textInputAction: TextInputAction.next,
                 decoration: _inputDecoration(
                   context,
-                  label: 'Nome completo',
                   hint: 'Ex.: João Silva',
                   prefixIcon: AppIconName.user,
                 ),
@@ -252,6 +259,8 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
               ),
               const SizedBox(height: 14),
             ],
+            const _UniformFieldLabel(label: 'E-mail'),
+            const SizedBox(height: 6),
             TextFormField(
               controller: _emailCtrl,
               enabled: !busy,
@@ -266,7 +275,6 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
               },
               decoration: _inputDecoration(
                 context,
-                label: 'E-mail',
                 hint: 'voce@fazenda.com.br',
                 prefixMaterialIcon: Icons.mail_outline_rounded,
               ),
@@ -280,24 +288,13 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
             ),
             if (_mode != AuthFormMode.reset) ...[
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Senha',
-                      style: context.mcText.labelMedium?.copyWith(
-                        color: mc.textSecondary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (_mode == AuthFormMode.login)
-                    Flexible(
-                      flex: 2,
-                      child: TextButton(
+              _UniformFieldLabel(
+                label: 'Senha',
+                trailing: _mode == AuthFormMode.login
+                    ? TextButton(
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed:
@@ -306,14 +303,13 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                           'Esqueci minha senha',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: context.mcText.bodySmall?.copyWith(
+                          style: context.mcText.labelSmall?.copyWith(
                             color: mc.brandSoftText,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                    ),
-                ],
+                      )
+                    : null,
               ),
               const SizedBox(height: 6),
               TextFormField(
@@ -356,6 +352,8 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
             ],
             if (_mode == AuthFormMode.register) ...[
               const SizedBox(height: 14),
+              const _UniformFieldLabel(label: 'Confirmar senha'),
+              const SizedBox(height: 6),
               TextFormField(
                 controller: _confirmCtrl,
                 enabled: !busy,
@@ -364,8 +362,7 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 onFieldSubmitted: (_) => _submit(),
                 decoration: _inputDecoration(
                   context,
-                  label: 'Confirmar senha',
-                  hint: 'Repita a senha digitada acima',
+                  hint: 'Repita a senha acima',
                   prefixIcon: AppIconName.shield,
                 ),
                 validator: (value) {
@@ -376,7 +373,7 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 },
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             AppButton(
               label: busy
                   ? 'Processando...'
@@ -390,47 +387,46 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
               onPressed: busy || widget.isOffline ? null : _submit,
             ),
             if (_mode == AuthFormMode.reset) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               TextButton(
                 onPressed: busy ? null : () => _switchMode(AuthFormMode.login),
                 child: const Text('← Voltar para o login'),
               ),
             ],
             if (widget.onContinueAsGuest != null) ...[
-              const SizedBox(height: 16),
-              Divider(color: mc.divider, height: 1),
               const SizedBox(height: 14),
               AppButton(
-                label: 'Continuar como visitante (ver resumo)',
+                label: 'Continuar como visitante',
                 variant: AppButtonVariant.quiet,
                 expanded: true,
                 onPressed: widget.onContinueAsGuest,
               ),
-              if (widget.onOpenWebHome != null) ...[
-                const SizedBox(height: 6),
-                Center(
-                  child: TextButton(
-                    onPressed: widget.onOpenWebHome,
-                    child: Text(
-                      'Abrir portal web (${AppEnv.appDisplayName})',
-                      style: context.mcText.bodySmall?.copyWith(
-                        color: mc.textSecondary,
-                      ),
+            ],
+            if (widget.onOpenWebHome != null) ...[
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  onPressed: widget.onOpenWebHome,
+                  child: Text(
+                    'Abrir versão web (${AppEnv.appDisplayName})',
+                    style: context.mcText.labelSmall?.copyWith(
+                      color: mc.textSecondary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-              ],
+              ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                AppIcon(AppIconName.shield, size: 14, color: mc.textMuted),
+                AppIcon(AppIconName.shield, size: 13, color: mc.textMuted),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'Dados, talhões e alertas isolados por conta com Firebase',
-                    style: context.mcText.bodySmall?.copyWith(
+                    'Seus dados e áreas ficam protegidos na sua conta',
+                    style: context.mcText.labelSmall?.copyWith(
                       color: mc.textMuted,
                     ),
                     textAlign: TextAlign.center,
@@ -446,7 +442,6 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
 
   InputDecoration _inputDecoration(
     BuildContext context, {
-    String? label,
     required String hint,
     AppIconName? prefixIcon,
     IconData? prefixMaterialIcon,
@@ -454,7 +449,6 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
   }) {
     final mc = context.mcColors;
     return InputDecoration(
-      labelText: label,
       hintText: hint,
       filled: true,
       fillColor: mc.inputBg,
@@ -469,17 +463,48 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
       suffixIcon: suffixIcon,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: mc.borderSubtle),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: mc.borderSubtle),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: mc.brandPrimary, width: 1.5),
       ),
+    );
+  }
+}
+
+class _UniformFieldLabel extends StatelessWidget {
+  const _UniformFieldLabel({
+    required this.label,
+    this.trailing,
+  });
+
+  final String label;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.mcText.labelMedium?.copyWith(
+              color: mc.textSecondary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        if (trailing != null) Flexible(flex: 2, child: trailing!),
+      ],
     );
   }
 }
@@ -515,9 +540,11 @@ class _AuthTabsSwitch extends StatelessWidget {
               ),
               child: Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: context.mcText.labelLarge?.copyWith(
                   color: selected ? mc.onBrand : mc.textSecondary,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -527,7 +554,7 @@ class _AuthTabsSwitch extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(5),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: mc.bgCardSubtle,
         borderRadius: AppRadii.pillBorder,
@@ -536,7 +563,7 @@ class _AuthTabsSwitch extends StatelessWidget {
       child: Row(
         children: [
           tab(AuthFormMode.login, 'Entrar'),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           tab(AuthFormMode.register, 'Criar conta'),
         ],
       ),

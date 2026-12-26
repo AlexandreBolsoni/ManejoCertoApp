@@ -79,10 +79,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('ManejoCerto App'), findsOneWidget);
       expect(find.text('Acesse sua propriedade'), findsOneWidget);
-      expect(find.text('Entrar rápido com Google'), findsOneWidget);
-      expect(find.text('Continuar como visitante (ver resumo)'), findsOneWidget);
+      expect(find.text('Continuar com Google'), findsOneWidget);
+      expect(find.text('Continuar como visitante'), findsOneWidget);
 
       await tester.tap(find.text('Criar conta'));
       await tester.pumpAndSettle();
@@ -132,7 +131,7 @@ void main() {
       expect(find.text('Acesse sua propriedade'), findsOneWidget);
       expect(
         find.text(
-          'Sem conexão com a internet. Login remoto e redefinição exigem rede.',
+          'Sem conexão com a internet. Login e cadastro exigem rede.',
         ),
         findsOneWidget,
       );

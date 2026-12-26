@@ -15,17 +15,17 @@ enum WidgetVisualStyle {
   traditional(
     'traditional',
     'Tradicional',
-    'Gradiente climático limpo de alto contraste (estilo Apple Weather), sem desenhos distraindo a leitura.',
+    'Fundo liso com degradê que muda de cor conforme a hora do dia. Mais limpo e fácil de ler.',
   ),
   atmospheric(
     'atmospheric',
     'Atmosférico',
-    'Cenas climáticas sutis geradas pelo motor do aplicativo conforme a fase solar e o tempo atual.',
+    'Fundo ilustrado com nuvens, sol, chuva ou estrelas acompanhando o tempo real do local.',
   ),
   neutral(
     'neutral',
     'Neutro',
-    'Cartão grafite minimalista com contraste máximo para combinar discretamente com qualquer papel de parede.',
+    'Fundo escuro sólido e discreto, sem efeitos de clima, focado em máxima leitura e contraste.',
   );
 
   const WidgetVisualStyle(this.storageKey, this.label, this.description);

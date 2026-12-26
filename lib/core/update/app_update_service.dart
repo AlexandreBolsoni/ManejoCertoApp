@@ -154,6 +154,8 @@ class AppUpdateService {
   static const String repoName = 'ManejoCertoApp';
   static const String latestReleaseApiUrl =
       'https://api.github.com/repos/$repoOwner/$repoName/releases/latest';
+  static const String releasesListApiUrl =
+      'https://api.github.com/repos/$repoOwner/$repoName/releases?per_page=12';
   static const String releasesWebUrl =
       'https://github.com/$repoOwner/$repoName/releases';
   static const String allowedDownloadPrefix =
@@ -161,8 +163,8 @@ class AppUpdateService {
   static const String apkAssetName = 'ManejoCerto-Android.apk';
   static const String sha256AssetName = 'ManejoCerto-Android.apk.sha256';
 
-  static const String fallbackVersionName = '2.24.3';
-  static const int fallbackVersionCode = 230;
+  static const String fallbackVersionName = '2.24.4';
+  static const int fallbackVersionCode = 231;
 
   static const MethodChannel _channel =
       MethodChannel('br.app.manejocerto/app_update');
@@ -280,10 +282,43 @@ class AppUpdateService {
     }
   }
 
-  /// Consulta a API publica do GitHub Releases e retorna os metadados da ultima versao.
+  /// Consulta a API publica do GitHub Releases e seleciona SEMPRE a maior
+  /// versao semantica publicada que tenha APK anexado (evitando depender apenas
+  /// de `/releases/latest` em cache ou marcado em versao intermediaria, o que
+  /// garante salto direto ex.: `2.22.x`/`2.23.0` -> `2.24.4`).
   Future<AppReleaseInfo?> fetchLatestRelease() async {
-    final res = await _dio.get<dynamic>(latestReleaseApiUrl);
-    final data = res.data;
+    const noCacheHeaders = {'Cache-Control': 'no-cache'};
+    final candidates = <AppReleaseInfo>[];
+
+    try {
+      final listRes = await _dio.get<dynamic>(
+        releasesListApiUrl,
+        options: Options(headers: noCacheHeaders),
+      );
+      if (listRes.data is List) {
+        for (final raw in listRes.data as List) {
+          final parsed = parseReleaseJson(raw);
+          if (parsed != null) candidates.add(parsed);
+        }
+      }
+    } catch (_) {
+      // Fallback para /releases/latest abaixo
+    }
+
+    if (candidates.isNotEmpty) {
+      candidates.sort((a, b) => compareVersions(b.version, a.version));
+      return candidates.first;
+    }
+
+    final res = await _dio.get<dynamic>(
+      latestReleaseApiUrl,
+      options: Options(headers: noCacheHeaders),
+    );
+    return parseReleaseJson(res.data);
+  }
+
+  /// Faz o parsing seguro de um objeto JSON de Release do GitHub.
+  static AppReleaseInfo? parseReleaseJson(Object? data) {
     if (data is! Map<String, dynamic>) return null;
     if (data['draft'] == true || data['prerelease'] == true) return null;
 

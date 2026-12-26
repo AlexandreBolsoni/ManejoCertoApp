@@ -298,7 +298,16 @@ class _AccountHubScreenState extends ConsumerState<AccountHubScreen> {
                       ),
                     ),
                     const Divider(height: 18),
-                    const _WidgetVisualStyleSection(),
+                    _WidgetVisualStyleSection(
+                      onInfo: () => _showSettingHelp(
+                        context,
+                        'Visual dos widgets na tela inicial',
+                        'Escolha como o fundo dos widgets do Manejo Certo aparece na tela inicial do celular:\n\n'
+                        '• Tradicional: fundo liso com degradê colorido conforme o horário (manhã, tarde, noite). Mais limpo e rápido de ler.\n\n'
+                        '• Atmosférico: fundo ilustrado com nuvens, chuva, sol ou estrelas parecido com o fundo do aplicativo.\n\n'
+                        '• Neutro: cartão grafite escuro e discreto, sem cores de clima, ideal para máximo contraste em qualquer papel de parede.',
+                      ),
+                    ),
                     const Divider(height: 18),
                     const _AnimationAccessibilitySection(),
                   ],
@@ -680,7 +689,9 @@ class _HubLinkTile extends StatelessWidget {
 }
 
 class _WidgetVisualStyleSection extends ConsumerWidget {
-  const _WidgetVisualStyleSection();
+  const _WidgetVisualStyleSection({required this.onInfo});
+
+  final VoidCallback onInfo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -691,14 +702,33 @@ class _WidgetVisualStyleSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Visual dos widgets na tela inicial',
-          style: context.mcText.titleSmall?.copyWith(
-            color: mc.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                'Visual dos widgets na tela inicial',
+                style: context.mcText.titleSmall?.copyWith(
+                  color: mc.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onInfo,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: mc.textMuted,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 3),
         Text(
           style.description,
           style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
@@ -742,6 +772,14 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
     final settings = ref.watch(atmosphereAccessibilityProvider);
     final controller = ref.read(atmosphereAccessibilityProvider.notifier);
     final osReducedMotion = MediaQuery.disableAnimationsOf(context);
+    final isStaticMode = settings.comfortMode == AnimationComfortMode.staticOnly;
+    final flashSwitchLocked = isStaticMode || osReducedMotion;
+
+    final flashSubtitle = osReducedMotion
+        ? 'Travado porque a redução de movimento está ligada nas configurações do Android.'
+        : (isStaticMode
+            ? 'Travado no modo Estáticas. Mude para Completas ou Suaves para alterar.'
+            : 'Remove clarões luminosos de relâmpago durante tempestades.');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -790,7 +828,7 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
             style: context.mcText.bodySmall?.copyWith(color: mc.textMuted),
           ),
         ],
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -804,8 +842,9 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
-                    'Remove flashes luminosos em tempestades.',
+                    flashSubtitle,
                     style: context.mcText.bodySmall?.copyWith(
                       color: mc.textSecondary,
                     ),
@@ -816,13 +855,10 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
             const SizedBox(width: 8),
             Switch.adaptive(
               activeTrackColor: mc.brandPrimary,
-              value: settings.disableLightningFlashes ||
-                  settings.comfortMode != AnimationComfortMode.full ||
-                  osReducedMotion,
-              onChanged: (settings.comfortMode == AnimationComfortMode.full &&
-                      !osReducedMotion)
-                  ? (v) => controller.setDisableLightningFlashes(v)
-                  : null,
+              value: flashSwitchLocked ? true : settings.disableLightningFlashes,
+              onChanged: flashSwitchLocked
+                  ? null
+                  : (v) => controller.setDisableLightningFlashes(v),
             ),
           ],
         ),

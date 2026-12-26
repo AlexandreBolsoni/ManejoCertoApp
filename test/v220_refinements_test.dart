@@ -689,5 +689,35 @@ void main() {
       expect(minimizedReady.showFloatingPill, isTrue);
       expect(minimizedReady.hasUpdate, isTrue);
     });
+
+    test('AppUpdateService.parseReleaseJson aceita APK versionado e compara salto direto (v2.24.4)', () {
+      final rel = AppUpdateService.parseReleaseJson({
+        'tag_name': '2.24.4',
+        'draft': false,
+        'prerelease': false,
+        'html_url': 'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/tag/2.24.4',
+        'body': 'Notas v2.24.4',
+        'assets': [
+          {
+            'name': 'ManejoCerto-v2.24.4.apk',
+            'size': 75000000,
+            'browser_download_url':
+                'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/2.24.4/ManejoCerto-v2.24.4.apk',
+          },
+          {
+            'name': 'ManejoCerto-v2.24.4.apk.sha256',
+            'size': 91,
+            'browser_download_url':
+                'https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/2.24.4/ManejoCerto-v2.24.4.apk.sha256',
+          },
+        ],
+      });
+      expect(rel, isNotNull);
+      expect(rel!.version, '2.24.4');
+      expect(rel.apkDownloadUrl, endsWith('ManejoCerto-v2.24.4.apk'));
+      expect(rel.sha256DownloadUrl, endsWith('ManejoCerto-v2.24.4.apk.sha256'));
+      expect(AppUpdateService.compareVersions(rel.version, '2.23.0'), greaterThan(0));
+      expect(AppUpdateService.compareVersions(rel.version, '2.22.3'), greaterThan(0));
+    });
   });
 }

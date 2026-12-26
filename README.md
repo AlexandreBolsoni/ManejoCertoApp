@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.3/ManejoCerto-v2.24.3.apk">
-    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.3" />
+  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.4/ManejoCerto-v2.24.4.apk">
+    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.4" />
   </a>
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases">
     <img src="https://img.shields.io/badge/Releases-Histórico%20de%20Versões-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Ver todas as versões no GitHub Releases" />
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.3-15803D?style=flat-square" alt="Versão v2.24.3" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.4-15803D?style=flat-square" alt="Versão v2.24.4" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,13 +23,17 @@
 
 ---
 
-## Download Direto (Android) — `v2.24.3`
+## Download Direto (Android) — `v2.24.4`
 
-> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.3.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.3/ManejoCerto-v2.24.3.apk)**
+> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.4.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.4/ManejoCerto-v2.24.4.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.24.3`** (121 testes validados · `flutter analyze` com 0 alertas).
-- **Novidades da `v2.24.3`:**
+- **Versão atual na branch `main`:** **`v2.24.4`** (122 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v2.24.4`:**
+  - **Reestilização simétrica das telas de Cadastro (Conta e Propriedade):** cabeçalho bilateral (`44dp` esquerda · `BrandLogo` central · `44dp` direita), rótulos externos uniformes acima de todos os campos, barra de etapas 50/50 (`1 · Local e Mapa` | `2 · Lavoura e Culturas`), 2 cards limpos, atalhos rápidos de culturas e barra fixa inferior para salvar.
+  - **Atualização com salto direto garantido:** `AppUpdateService` agora consulta a lista de releases publicadas sem cache (`releases?per_page=12`) e escolhe sempre a maior versão semântica com APK anexado, pulando versões intermediárias em um único download.
+  - **Switch "Sem clarões de raio" destravado no modo Suaves:** agora pode ser ligado/desligado livremente tanto em `Completas` quanto em `Suaves`, exibindo motivo claro quando bloqueado em `Estáticas` ou por acessibilidade do Android.
+  - **Estilos de widget autoexplicativos:** descrições claras em linguagem simples para `Tradicional`, `Atmosférico` e `Neutro`, além de botão `(i)` comparando os três modos.
   - **Barra inferior mais limpa (4 abas):** removido o botão `Mais` da barra de navegação inferior (`Hoje`, `Radar`, `Locais`, `Mercado`).
   - **Topo flutuante separado:** o sino de **Alertas/Notificações** e o botão de **Conta (`Mais`)** agora flutuam em cápsulas independentes no canto superior direito.
   - **Notificações separadas em Alertas:** todas as configurações de avisos no celular e linguagem simples foram movidas para o botão `Configurar avisos` dentro da tela de Alertas (em modal dispensável).

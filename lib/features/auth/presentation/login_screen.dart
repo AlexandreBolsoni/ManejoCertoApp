@@ -13,9 +13,8 @@ import 'auth_controller.dart';
 import 'widgets/auth_form_card.dart';
 import 'widgets/permissions_consent_sheet.dart';
 
-/// Tela inicial minimalista de autenticacao (`/entrar`), fiel a captura oficial
-/// enviada pelo usuario: somente barra superior compacta e o card centralizado
-/// de login/cadastro/recuperacao (sem coluna institucional lateral).
+/// Tela de autenticacao e cadastro (`/entrar`) com simetria bilateral no
+/// cabecalho (44dp esquerda | logo central | 44dp direita) e formulario uniforme.
 class LoginScreen extends ConsumerWidget {
   const LoginScreen({
     super.key,
@@ -38,8 +37,6 @@ class LoginScreen extends ConsumerWidget {
     final network = ref.watch(networkQualityProvider);
     final isDark = themeState.resolvedBrightness == Brightness.dark;
 
-    // Evita flash da tela de login enquanto a sessao persistida e restaurada
-    // ou durante o redirecionamento automatico para `/hoje`.
     if (authState.isLoading || authState.isAuthenticated) {
       return Scaffold(
         backgroundColor: isDark ? AppColors.darkBgSidebar : mc.bgPage,
@@ -69,115 +66,107 @@ class LoginScreen extends ConsumerWidget {
           );
     }
 
+    final bgColor = isDark ? AppColors.darkBgSidebar : mc.bgPage;
+
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBgSidebar : mc.bgPage,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: mc.brandSoftBg,
-                          borderRadius: AppRadii.pillBorder,
-                          border: Border.all(color: mc.borderHighlight),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AppIcon(
-                              AppIconName.sprout,
-                              size: 15,
-                              color: mc.brandSoftText,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'ManejoCerto App',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.mcText.labelMedium?.copyWith(
-                                  color: mc.brandSoftText,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ],
+      backgroundColor: bgColor,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.85),
+            radius: 1.1,
+            colors: [
+              mc.brandPrimary.withValues(alpha: isDark ? 0.14 : 0.08),
+              bgColor,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Cabecalho com simetria bilateral exata (44dp | BrandLogo | 44dp)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Row(
+                    children: [
+                      _SymmetricalHeaderIconButton(
+                        tooltip: 'Permissões e privacidade',
+                        icon: AppIconName.shield,
+                        onPressed: () => PermissionsConsentSheet.show(context),
+                      ),
+                      const Expanded(
+                        child: Center(
+                          child: BrandLogo(height: 26),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'Permissões e privacidade',
-                      onPressed: () => PermissionsConsentSheet.show(context),
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
+                      _SymmetricalHeaderIconButton(
+                        tooltip: isDark
+                            ? 'Mudar para modo claro'
+                            : 'Mudar para modo escuro',
+                        icon: isDark ? AppIconName.sun : AppIconName.moon,
+                        onPressed: onToggleTheme,
                       ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: mc.bgCardStrong,
-                        side: BorderSide(color: mc.borderSubtle),
-                        shape: const CircleBorder(),
-                      ),
-                      icon: AppIcon(
-                        AppIconName.shield,
-                        size: 18,
-                        color: mc.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: isDark
-                          ? 'Mudar para modo claro'
-                          : 'Mudar para modo escuro',
-                      onPressed: onToggleTheme,
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: mc.bgCardStrong,
-                        side: BorderSide(color: mc.borderSubtle),
-                        shape: const CircleBorder(),
-                      ),
-                      icon: AppIcon(
-                        isDark ? AppIconName.sun : AppIconName.moon,
-                        size: 18,
-                        color: mc.textPrimary,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 430),
-                    child: AuthFormCard(
-                      initialMode: initialMode,
-                      isOffline: !network.isOnline,
-                      onAuthenticated: () => context.go(AppRoutes.today),
-                      onContinueAsGuest: () => context.go(AppRoutes.today),
-                      onOpenWebHome: _openWebPortal,
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: AuthFormCard(
+                        initialMode: initialMode,
+                        isOffline: !network.isOnline,
+                        onAuthenticated: () => context.go(AppRoutes.today),
+                        onContinueAsGuest: () => context.go(AppRoutes.today),
+                        onOpenWebHome: _openWebPortal,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _SymmetricalHeaderIconButton extends StatelessWidget {
+  const _SymmetricalHeaderIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final AppIconName icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      constraints: const BoxConstraints(
+        minWidth: AppSpacing.minTouchTarget,
+        minHeight: AppSpacing.minTouchTarget,
+      ),
+      style: IconButton.styleFrom(
+        backgroundColor: mc.bgCardStrong,
+        side: BorderSide(color: mc.borderSubtle),
+        shape: const CircleBorder(),
+      ),
+      icon: AppIcon(
+        icon,
+        size: 18,
+        color: mc.textPrimary,
       ),
     );
   }

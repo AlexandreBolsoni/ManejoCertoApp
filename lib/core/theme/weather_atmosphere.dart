@@ -9,9 +9,9 @@ import 'solar_cycle.dart';
 /// A preferencia de reducao de movimento do sistema operacional
 /// (`MediaQuery.disableAnimationsOf`) SEMPRE tem prioridade soberana sobre este modo.
 enum AnimationComfortMode {
-  full('full', 'Completas', 'Céu vivo, chuva física e parallax suave'),
-  gentle('gentle', 'Suaves', 'Movimento calmo, sem parallax e sem flashes'),
-  staticOnly('staticOnly', 'Estáticas', 'Zero animações contínuas · economia máxima');
+  full('full', 'Completas', 'Céu vivo com nuvens, chuva e movimento suave'),
+  gentle('gentle', 'Suaves', 'Movimento calmo e mais leve para a bateria'),
+  staticOnly('staticOnly', 'Estáticas', 'Fundo parado sem animações · economia máxima');
 
   const AnimationComfortMode(this.storageKey, this.label, this.description);
 
@@ -38,12 +38,13 @@ class AtmosphereAccessibilitySettings {
   final AnimationComfortMode comfortMode;
   final bool disableLightningFlashes;
 
-  /// Flashes de relampago sao bloqueados em modos Suaves/Estaticos, por opcao
-  /// explicita WCAG 2.3.1, ou quando o SO pede reducao de movimento.
+  /// Flashes de relampago sao bloqueados no modo Estatico, por opcao explicita
+  /// do usuario (WCAG 2.3.1), ou quando o SO pede reducao de movimento.
+  /// Nos modos Completas e Suaves o usuario pode ativar/desativar livremente.
   bool allowLightningFlashes({required bool osDisableAnimations}) {
     if (osDisableAnimations) return false;
     if (disableLightningFlashes) return false;
-    return comfortMode == AnimationComfortMode.full;
+    return comfortMode != AnimationComfortMode.staticOnly;
   }
 
   /// Parallax por sensor so liga no modo Completo e sem reducao de movimento do SO.

@@ -471,8 +471,13 @@ void main() {
       expect(fullNoFlash.allowLightningFlashes(osDisableAnimations: false), isFalse);
       expect(fullNoFlash.allowSensorParallax(osDisableAnimations: false), isTrue);
 
-      // Modo Suave e Estatico desligam flashes e parallax.
-      expect(gentle.allowLightningFlashes(osDisableAnimations: false), isFalse);
+      // Modo Suave permite alternar flashes livremente (desligando quando marcado) e desliga parallax.
+      const gentleNoFlash = AtmosphereAccessibilitySettings(
+        comfortMode: AnimationComfortMode.gentle,
+        disableLightningFlashes: true,
+      );
+      expect(gentle.allowLightningFlashes(osDisableAnimations: false), isTrue);
+      expect(gentleNoFlash.allowLightningFlashes(osDisableAnimations: false), isFalse);
       expect(gentle.allowSensorParallax(osDisableAnimations: false), isFalse);
       expect(staticMode.allowLightningFlashes(osDisableAnimations: false), isFalse);
       expect(staticMode.allowSensorParallax(osDisableAnimations: false), isFalse);
