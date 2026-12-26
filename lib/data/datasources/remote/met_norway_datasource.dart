@@ -71,7 +71,7 @@ class MetNorwayDataSource {
   MetNorwayDataSource(this._client);
 
   static const String userAgent =
-      'ManejoCertoApp/2.24.0 (https://github.com/AlexandreBolsoni/ManejoCertoApp)';
+      'ManejoCertoApp/2.24.1 (https://github.com/AlexandreBolsoni/ManejoCertoApp)';
 
   final AppDioClient _client;
   final Map<String, _MetNorwayCacheMeta> _cacheByCoord = {};

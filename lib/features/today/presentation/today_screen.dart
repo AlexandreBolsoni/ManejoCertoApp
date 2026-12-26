@@ -8,7 +8,6 @@ import '../../../app/router/app_routes.dart';
 import '../../../core/agronomy/crop_decision_engine.dart';
 import '../../../core/agronomy/crop_knowledge_base.dart';
 import '../../../core/agronomy/crop_models.dart';
-import '../../../core/agronomy/irrigation_level2_models.dart';
 import '../../../core/home_widget/home_widget_bridge.dart';
 import '../../../core/home_widget/widget_snapshot.dart';
 import '../../../core/network/network.dart';
@@ -28,7 +27,6 @@ import '../../../data/models/weather_models.dart';
 import '../../../data/repositories/device_preferences_repository.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../auth/presentation/auth_controller.dart';
-import 'irrigation_level2_sheet.dart';
 
 /// Painel operacional `/hoje` reconstruido fielmente segundo a Biblia Visual
 /// (`08-sistema-visual-design-system-e-telas.md` §3.3 e §8.2 — v2.15.0):
@@ -107,27 +105,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       rainReports,
       locationId: activeLoc?.id,
     );
-    final fieldProfile = (isUnlocked)
-        ? ref
-            .watch(
-              _todayIrrigationProfileProvider((
-                accountId: accountId,
-                locationId: activeLoc.id,
-              )),
-            )
-            .value
-        : null;
-    final recentIrrigations = (isUnlocked)
-        ? (ref
-                .watch(
-                  _todayIrrigationEventsProvider((
-                    accountId: accountId,
-                    locationId: activeLoc.id,
-                  )),
-                )
-                .value ??
-            const <IrrigationAppliedEvent>[])
-        : const <IrrigationAppliedEvent>[];
 
     final advisory = (snapshot != null && cropBase != null)
         ? CropDecisionEngine.buildCropAdvisoryDigest(
@@ -136,8 +113,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             cropNameOrId: primaryCropName,
             recentRainConfirmation: localRainContext.kind,
             localRainContext: localRainContext,
-            fieldProfile: fieldProfile,
-            recentIrrigations: recentIrrigations,
             propertyIbgeCode: activeLoc?.ibgeCode,
           )
         : null;
@@ -401,37 +376,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             selectedIndex: _selectedIrrigationDayIdx,
                             metricUnits: prefs.metricUnits,
                             isGeneralMode: showAllCropsMode,
-                            fieldProfile: fieldProfile,
                             onSelectDay: (idx) => setState(
                               () => _selectedIrrigationDayIdx = idx,
                             ),
-                            onConfigureLevel2: () {
-                              showIrrigationLevel2ProfileSheet(
-                                context,
-                                accountId: accountId,
-                                locationId: activeLoc.id,
-                                propertyName: activeLoc.propertyName.isNotEmpty
-                                    ? activeLoc.propertyName
-                                    : activeLoc.city,
-                                crop: advisory.crop,
-                                currentProfile: fieldProfile,
-                              );
-                            },
-                            onRecordIrrigation: () {
-                              final eff = fieldProfile?.systemType.efficiency ?? 0.85;
-                              final sysLbl = fieldProfile?.systemType.labelPt ??
-                                  advisory.irrigation.primaryMethod;
-                              showRecordIrrigationSheet(
-                                context,
-                                accountId: accountId,
-                                locationId: activeLoc.id,
-                                systemEfficiency: eff,
-                                systemLabel: sysLbl,
-                                recentEvents: recentIrrigations,
-                                suggestedGrossMm: advisory
-                                    .irrigation.level2Balance?.recommendedGrossDepthMm,
-                              );
-                            },
                           ),
                         ),
                         AdaptiveBentoItem(
@@ -619,9 +566,6 @@ class _IrrigationBentoCard extends StatelessWidget {
     required this.metricUnits,
     required this.onSelectDay,
     this.isGeneralMode = false,
-    this.fieldProfile,
-    this.onConfigureLevel2,
-    this.onRecordIrrigation,
   });
 
   final CropAdvisoryDigest advisory;
@@ -629,9 +573,6 @@ class _IrrigationBentoCard extends StatelessWidget {
   final bool metricUnits;
   final ValueChanged<int> onSelectDay;
   final bool isGeneralMode;
-  final IrrigationFieldProfile? fieldProfile;
-  final VoidCallback? onConfigureLevel2;
-  final VoidCallback? onRecordIrrigation;
 
   @override
   Widget build(BuildContext context) {
@@ -797,32 +738,18 @@ class _IrrigationBentoCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          if (irr.level2Balance != null) ...[
-            _Level2WaterBalanceBanner(
-              balance: irr.level2Balance!,
-              metricUnits: metricUnits,
-            ),
-            const SizedBox(height: 10),
-          ],
-          // Grade 2x2 simetrica e acessivel (sem umidade de solo sintetica!)
+          // Grade 2x2 simetrica e acessivel focada no essencial para o pequeno produtor
           _SymmetricalMetricGrid(
             items: [
               _MetricCellData(
-                label: irr.level2Balance != null
-                    ? 'Lâmina / Demanda'
-                    : 'Demanda ref. (ETc)',
-                value: irr.level2Balance != null &&
-                        irr.level2Balance!.recommendedGrossDepthMm > 0
-                    ? '${UnitConverter.formatRain(irr.level2Balance!.recommendedGrossDepthMm, metricUnits: metricUnits)} bruto'
-                    : '${UnitConverter.formatRain(activeDemand, metricUnits: metricUnits)}/dia',
+                label: 'Demanda ref. (ETc)',
+                value:
+                    '${UnitConverter.formatRain(activeDemand, metricUnits: metricUnits)}/dia',
                 sublabel:
                     selectedDay?.demandStageSummary ?? 'Kc ${irr.kcReferenceUsed.toStringAsFixed(2).replaceAll('.', ',')}',
-                infoTitle: irr.level2Balance != null
-                    ? 'Balanço Hídrico FAO-56 (Nível 2)'
-                    : 'Demanda hídrica de referência (ETc)',
-                infoBody: irr.level2Balance != null
-                    ? irr.level2Balance!.honestyNote
-                    : 'Calculada por ET₀ (Penman-Monteith FAO-56 do modelo) × Kc de referência da cultura. Configure o talhão (Nível 2) para incluir estágio, solo, sistema e regas aplicadas.',
+                infoTitle: 'Demanda hídrica de referência (ETc)',
+                infoBody:
+                    'Estimativa de água consumida pela cultura no dia com base no clima previsto (ET₀ × Kc de referência). Confira sempre a umidade do solo no local antes de irrigar.',
               ),
               _MetricCellData(
                 label: 'Chuva prevista',
@@ -843,138 +770,6 @@ class _IrrigationBentoCard extends StatelessWidget {
                 sublabel: 'ET₀ ${et0Val.toStringAsFixed(1).replaceAll('.', ',')} mm',
               ),
             ],
-          ),
-          if (onConfigureLevel2 != null || onRecordIrrigation != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                if (onConfigureLevel2 != null)
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onConfigureLevel2,
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.tune_rounded, size: 15),
-                      label: Text(
-                        irr.isLevel2Active ? 'Talhão · Nível 2' : 'Ativar Nível 2',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                if (onConfigureLevel2 != null && onRecordIrrigation != null)
-                  const SizedBox(width: 8),
-                if (onRecordIrrigation != null)
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onRecordIrrigation,
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 8),
-                      ),
-                      icon: const Icon(Icons.water_drop_outlined, size: 15),
-                      label: const Text(
-                        'Registrar rega',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (irr.consensusSummary.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              irr.consensusSummary,
-              style: context.mcText.labelSmall?.copyWith(
-                fontSize: 10.5,
-                color: mc.textMuted,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Level2WaterBalanceBanner extends StatelessWidget {
-  const _Level2WaterBalanceBanner({
-    required this.balance,
-    required this.metricUnits,
-  });
-
-  final Fao56WaterBalanceSummary balance;
-  final bool metricUnits;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final frac = (balance.availableWaterPct / 100.0).clamp(0.0, 1.0);
-    final barColor = switch (balance.needLevel) {
-      IrrigationNeedLevel.comfortable => mc.brandPrimary,
-      IrrigationNeedLevel.monitor => mc.alertWarningText,
-      IrrigationNeedLevel.replenishRecommended => mc.alertBannerText,
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: mc.bgCardSubtle,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: mc.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Reserva FAO-56 · ${balance.soilLabel} (${balance.rootDepthCm} cm)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.mcText.labelSmall?.copyWith(
-                    color: mc.textSecondary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                '${balance.availableWaterPct}% disp.',
-                style: context.mcText.labelSmall?.copyWith(
-                  color: barColor,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: AppRadii.pillBorder,
-            child: LinearProgressIndicator(
-              value: frac,
-              minHeight: 6,
-              backgroundColor: mc.borderSubtle,
-              valueColor: AlwaysStoppedAnimation<Color>(barColor),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'Depleção: ${balance.estimatedDepletionMm.toStringAsFixed(1).replaceAll('.', ',')} mm · '
-            'Gatilho RAW: ${balance.rawMm.toStringAsFixed(1).replaceAll('.', ',')} mm · '
-            'TAW: ${balance.tawMm.toStringAsFixed(1).replaceAll('.', ',')} mm',
-            style: context.mcText.labelSmall?.copyWith(
-              fontSize: 10.5,
-              color: mc.textSecondary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
           ),
         ],
       ),
@@ -1210,7 +1005,7 @@ class _SprayingBentoCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '${spray.consensusSummary.isNotEmpty ? '${spray.consensusSummary}\n' : ''}${spray.bulaDisclaimer}',
+            spray.bulaDisclaimer,
             style: context.mcText.labelSmall?.copyWith(
               fontSize: 10.5,
               color: mc.textMuted,
@@ -2499,26 +2294,6 @@ final _todayRainReportsProvider =
     StreamProvider.family<List<RainReportsTableData>, String>((ref, accountId) {
   return ref.watch(weatherRepositoryProvider).watchRainReports(accountId);
 });
-
-final _todayIrrigationProfileProvider = StreamProvider.family<
-    IrrigationFieldProfile?, ({String accountId, String locationId})>(
-  (ref, args) {
-    return ref.watch(irrigationLevel2RepositoryProvider).watchProfile(
-          accountId: args.accountId,
-          locationId: args.locationId,
-        );
-  },
-);
-
-final _todayIrrigationEventsProvider = StreamProvider.family<
-    List<IrrigationAppliedEvent>, ({String accountId, String locationId})>(
-  (ref, args) {
-    return ref.watch(irrigationLevel2RepositoryProvider).watchRecentEvents(
-          accountId: args.accountId,
-          locationId: args.locationId,
-        );
-  },
-);
 
 final _todaySnapshotProvider = FutureProvider.family<
     CachedResource<IntegratedWeatherSnapshot>,

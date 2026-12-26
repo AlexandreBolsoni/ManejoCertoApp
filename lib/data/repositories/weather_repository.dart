@@ -111,7 +111,17 @@ class WeatherRepository {
     if (!forceRefresh && cached != null) {
       final age = now.difference(cached.fetchedAtUtc);
       final sameUf = uf.isEmpty || cached.snapshot.stateUf == uf;
-      if (sameUf && age < forecastTtl) {
+      // Invalida cache legado (pre-v2.24) que nao preservava as horas da manha de Hoje
+      // ou ainda tinha apenas 1 modelo quando fora do modo economia de dados.
+      final hasTodayMorning = cached.snapshot.hourlySlots
+          .any((s) => s.dayOffset == 0 && s.hour24 <= 5);
+      final needsMultiModelUpgrade = !_isDataSaverActive() &&
+          _isOnline() &&
+          cached.snapshot.activeModelsCount < 2 &&
+          !cached.snapshot.isFallbackProvider;
+      final isCacheStructurallyCurrent =
+          hasTodayMorning && !needsMultiModelUpgrade;
+      if (sameUf && age < forecastTtl && isCacheStructurallyCurrent) {
         final alertsRef =
             cached.snapshot.alertsSyncedAtUtc ?? cached.fetchedAtUtc;
         if (now.difference(alertsRef) >= alertsTtl &&
