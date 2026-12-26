@@ -9,6 +9,7 @@ class MainActivity : FlutterActivity() {
     private var compassChannel: DeviceCompassChannel? = null
     private var tiltChannel: DeviceTiltChannel? = null
     private var appUpdateChannel: AppUpdateChannel? = null
+    private var diagnosticsChannel: SystemDiagnosticsChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -32,6 +33,13 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "br.app.manejocerto/app_update",
         ).setMethodCallHandler(updateHandler)
+
+        val diagHandler = SystemDiagnosticsChannel(this)
+        diagnosticsChannel = diagHandler
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "br.app.manejocerto/system_diagnostics",
+        ).setMethodCallHandler(diagHandler)
     }
 
     override fun onDestroy() {
@@ -41,6 +49,7 @@ class MainActivity : FlutterActivity() {
         tiltChannel = null
         appUpdateChannel?.dispose()
         appUpdateChannel = null
+        diagnosticsChannel = null
         super.onDestroy()
     }
 }

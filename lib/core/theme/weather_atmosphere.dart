@@ -33,34 +33,45 @@ class AtmosphereAccessibilitySettings {
   const AtmosphereAccessibilitySettings({
     this.comfortMode = AnimationComfortMode.full,
     this.disableLightningFlashes = false,
+    this.ignoreOsReducedMotion = false,
   });
 
   final AnimationComfortMode comfortMode;
   final bool disableLightningFlashes;
+  final bool ignoreOsReducedMotion;
+
+  /// Retorna se o bloqueio de movimento reduzido do SO deve ser aplicado.
+  /// Por padrao (`ignoreOsReducedMotion == false`), respeita o SO (WCAG);
+  /// o usuario pode optar explicitamente por ignorar a restricao apenas no app.
+  bool effectiveOsDisableAnimations(bool osDisableAnimations) =>
+      ignoreOsReducedMotion ? false : osDisableAnimations;
 
   /// Flashes de relampago sao bloqueados no modo Estatico, por opcao explicita
-  /// do usuario (WCAG 2.3.1), ou quando o SO pede reducao de movimento.
-  /// Nos modos Completas e Suaves o usuario pode ativar/desativar livremente.
+  /// do usuario (WCAG 2.3.1), ou quando o SO pede reducao de movimento (salvo
+  /// opt-in explicito do usuario em `ignoreOsReducedMotion`).
   bool allowLightningFlashes({required bool osDisableAnimations}) {
-    if (osDisableAnimations) return false;
+    if (effectiveOsDisableAnimations(osDisableAnimations)) return false;
     if (disableLightningFlashes) return false;
     return comfortMode != AnimationComfortMode.staticOnly;
   }
 
-  /// Parallax por sensor so liga no modo Completo e sem reducao de movimento do SO.
+  /// Parallax por sensor so liga no modo Completo e sem reducao de movimento efetiva.
   bool allowSensorParallax({required bool osDisableAnimations}) {
-    if (osDisableAnimations) return false;
+    if (effectiveOsDisableAnimations(osDisableAnimations)) return false;
     return comfortMode == AnimationComfortMode.full;
   }
 
   AtmosphereAccessibilitySettings copyWith({
     AnimationComfortMode? comfortMode,
     bool? disableLightningFlashes,
+    bool? ignoreOsReducedMotion,
   }) {
     return AtmosphereAccessibilitySettings(
       comfortMode: comfortMode ?? this.comfortMode,
       disableLightningFlashes:
           disableLightningFlashes ?? this.disableLightningFlashes,
+      ignoreOsReducedMotion:
+          ignoreOsReducedMotion ?? this.ignoreOsReducedMotion,
     );
   }
 
@@ -69,10 +80,15 @@ class AtmosphereAccessibilitySettings {
       identical(this, other) ||
       (other is AtmosphereAccessibilitySettings &&
           other.comfortMode == comfortMode &&
-          other.disableLightningFlashes == disableLightningFlashes);
+          other.disableLightningFlashes == disableLightningFlashes &&
+          other.ignoreOsReducedMotion == ignoreOsReducedMotion);
 
   @override
-  int get hashCode => Object.hash(comfortMode, disableLightningFlashes);
+  int get hashCode => Object.hash(
+        comfortMode,
+        disableLightningFlashes,
+        ignoreOsReducedMotion,
+      );
 }
 
 /// Intensidade da precipitacao atmosferica (`weatherAtmosphere.ts`).

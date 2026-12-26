@@ -41,6 +41,8 @@ class DevicePreferencesRepository {
   static const String _animationComfortKey = 'animation_comfort_mode_v1';
   static const String _disableLightningFlashesKey =
       'disable_lightning_flashes_v1';
+  static const String _ignoreOsReducedMotionKey =
+      'ignore_os_reduced_motion_v1';
   static const String _widgetVisualStyleKey = 'widget_visual_style_v1';
 
   final AppDatabase _db;
@@ -182,6 +184,26 @@ class DevicePreferencesRepository {
     );
   }
 
+  Future<bool> readIgnoreOsReducedMotion() async {
+    try {
+      final row = await _db.preferencesDao
+          .getEntry(_scope, _ignoreOsReducedMotionKey);
+      if (row == null) return false;
+      final decoded = jsonDecode(row.valueJson);
+      return decoded is bool ? decoded : false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> saveIgnoreOsReducedMotion(bool ignore) async {
+    await _db.preferencesDao.upsertEntry(
+      scope: _scope,
+      key: _ignoreOsReducedMotionKey,
+      valueJson: jsonEncode(ignore),
+    );
+  }
+
   Future<WidgetVisualStyle> readWidgetVisualStyle() async {
     try {
       final row =
@@ -221,10 +243,12 @@ class AtmosphereAccessibilityController
     final repo = ref.read(devicePreferencesRepositoryProvider);
     final mode = await repo.readAnimationComfortMode();
     final disableFlashes = await repo.readDisableLightningFlashes();
+    final ignoreOs = await repo.readIgnoreOsReducedMotion();
     if (!ref.mounted) return;
     state = AtmosphereAccessibilitySettings(
       comfortMode: mode,
       disableLightningFlashes: disableFlashes,
+      ignoreOsReducedMotion: ignoreOs,
     );
   }
 
@@ -240,6 +264,13 @@ class AtmosphereAccessibilityController
     await ref
         .read(devicePreferencesRepositoryProvider)
         .saveDisableLightningFlashes(disabled);
+  }
+
+  Future<void> setIgnoreOsReducedMotion(bool ignore) async {
+    state = state.copyWith(ignoreOsReducedMotion: ignore);
+    await ref
+        .read(devicePreferencesRepositoryProvider)
+        .saveIgnoreOsReducedMotion(ignore);
   }
 }
 

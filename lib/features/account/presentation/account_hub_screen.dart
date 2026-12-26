@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import '../../../app/router/app_routes.dart';
 import '../../../core/home_widget/home_widget_bridge.dart';
 import '../../../core/network/network.dart';
 import '../../../core/responsive/responsive.dart';
+import '../../../core/sensors/system_animation_diagnostics.dart';
 import '../../../core/theme/theme.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/account_models.dart';
@@ -309,7 +312,10 @@ class _AccountHubScreenState extends ConsumerState<AccountHubScreen> {
                       ),
                     ),
                     const Divider(height: 18),
-                    const _AnimationAccessibilitySection(),
+                    _AnimationAccessibilitySection(
+                      onShowHelp: (title, body) =>
+                          _showSettingHelp(context, title, body),
+                    ),
                   ],
                 ),
               ),
@@ -763,20 +769,68 @@ class _WidgetVisualStyleSection extends ConsumerWidget {
   }
 }
 
-class _AnimationAccessibilitySection extends ConsumerWidget {
-  const _AnimationAccessibilitySection();
+class _AnimationAccessibilitySection extends ConsumerStatefulWidget {
+  const _AnimationAccessibilitySection({required this.onShowHelp});
+
+  final void Function(String title, String body) onShowHelp;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AnimationAccessibilitySection> createState() =>
+      _AnimationAccessibilitySectionState();
+}
+
+class _AnimationAccessibilitySectionState
+    extends ConsumerState<_AnimationAccessibilitySection>
+    with WidgetsBindingObserver {
+  SystemAnimationDiagnostics _diag = const SystemAnimationDiagnostics();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshDiagnostics());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshDiagnostics());
+    }
+  }
+
+  Future<void> _refreshDiagnostics() async {
+    final result =
+        await ref.read(systemAnimationDiagnosticsServiceProvider).read();
+    if (!mounted) return;
+    setState(() => _diag = result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mc = context.mcColors;
     final settings = ref.watch(atmosphereAccessibilityProvider);
     final controller = ref.read(atmosphereAccessibilityProvider.notifier);
     final osReducedMotion = MediaQuery.disableAnimationsOf(context);
+    final effectiveOsBlocked =
+        settings.effectiveOsDisableAnimations(osReducedMotion);
     final isStaticMode = settings.comfortMode == AnimationComfortMode.staticOnly;
-    final flashSwitchLocked = isStaticMode || osReducedMotion;
+    final flashSwitchLocked = isStaticMode || effectiveOsBlocked;
+    final reasons = _diag.detectedReasons(
+      mediaQueryDisableAnimations: osReducedMotion,
+    );
+    final hasSystemLimit = osReducedMotion ||
+        _diag.isPowerSaveMode ||
+        _diag.isAnimatorDisabled ||
+        _diag.isTransitionOrWindowDisabled;
 
-    final flashSubtitle = osReducedMotion
-        ? 'Travado porque a redução de movimento está ligada nas configurações do Android.'
+    final flashSubtitle = effectiveOsBlocked
+        ? 'Limitado pelo sistema operacional. Ative "Forçar animações neste app" acima ou toque em (i) para liberar no Android.'
         : (isStaticMode
             ? 'Travado no modo Estáticas. Mude para Completas ou Suaves para alterar.'
             : 'Remove clarões luminosos de relâmpago durante tempestades.');
@@ -821,11 +875,159 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
             },
           ),
         ),
-        if (osReducedMotion) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Seu celular está com redução de movimento ligada — animações mantidas paradas automaticamente.',
-            style: context.mcText.bodySmall?.copyWith(color: mc.textMuted),
+        if (hasSystemLimit) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: settings.ignoreOsReducedMotion
+                  ? mc.brandSoftBg
+                  : mc.alertWarningBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: settings.ignoreOsReducedMotion
+                    ? mc.borderHighlight
+                    : mc.alertWarningBorder.withValues(alpha: 0.7),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      settings.ignoreOsReducedMotion
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.info_outline_rounded,
+                      size: 16,
+                      color: settings.ignoreOsReducedMotion
+                          ? mc.brandSoftText
+                          : mc.alertWarningText,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        settings.ignoreOsReducedMotion
+                            ? 'Restrição do celular ignorada neste app'
+                            : 'O que está limitando no seu celular:',
+                        style: context.mcText.labelMedium?.copyWith(
+                          color: settings.ignoreOsReducedMotion
+                              ? mc.brandSoftText
+                              : mc.alertWarningText,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => widget.onShowHelp(
+                        'Por que o celular está limitando?',
+                        _diag.helpSteps(
+                          mediaQueryDisableAnimations: osReducedMotion,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.help_outline_rounded,
+                          size: 18,
+                          color: settings.ignoreOsReducedMotion
+                              ? mc.brandSoftText
+                              : mc.alertWarningText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                for (final r in reasons)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '• $r',
+                      style: context.mcText.bodySmall?.copyWith(
+                        color: mc.textPrimary,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_diag.isAvailable)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: () => ref
+                            .read(systemAnimationDiagnosticsServiceProvider)
+                            .openSystemSettings(
+                              _diag.recommendedSettingsTarget,
+                            ),
+                        icon: const Icon(Icons.settings_outlined, size: 15),
+                        label: Text(
+                          _diag.recommendedSettingsButtonLabel,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                      ),
+                      onPressed: _refreshDiagnostics,
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
+                      label: const Text(
+                        'Verificar de novo',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Forçar animações neste app',
+                            style: context.mcText.titleSmall?.copyWith(
+                              color: mc.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Ignora a trava do Android e libera céu animado e controle de raios mesmo com economia de bateria.',
+                            style: context.mcText.bodySmall?.copyWith(
+                              color: mc.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch.adaptive(
+                      activeTrackColor: mc.brandPrimary,
+                      value: settings.ignoreOsReducedMotion,
+                      onChanged: (v) => controller.setIgnoreOsReducedMotion(v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
         const SizedBox(height: 10),
@@ -835,12 +1037,35 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Sem clarões de raio na tela',
-                    style: context.mcText.titleSmall?.copyWith(
-                      color: mc.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Sem clarões de raio na tela',
+                          style: context.mcText.titleSmall?.copyWith(
+                            color: mc.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => widget.onShowHelp(
+                          'Clarões de raio na tela',
+                          'Controla se o fundo do app exibe flashes luminosos durante tempestades.\n\n'
+                          '${hasSystemLimit ? _diag.helpSteps(mediaQueryDisableAnimations: osReducedMotion) : 'Você pode ligar ou desligar livremente nos modos Completas ou Suaves.'}',
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: mc.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(

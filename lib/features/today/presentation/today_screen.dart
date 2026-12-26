@@ -2645,7 +2645,9 @@ class _HeroWeatherHeader extends ConsumerWidget {
     final atmoAccessibility = ref.watch(atmosphereAccessibilityProvider);
     final network = ref.watch(networkQualityProvider);
     final osReducedMotion = MediaQuery.disableAnimationsOf(context);
-    final animateHeroIcon = !osReducedMotion &&
+    final effectiveOsDisabled =
+        atmoAccessibility.effectiveOsDisableAnimations(osReducedMotion);
+    final animateHeroIcon = !effectiveOsDisabled &&
         network.isOnline &&
         !network.manualRuralDataSaver &&
         atmoAccessibility.comfortMode != AnimationComfortMode.staticOnly;
@@ -2728,6 +2730,8 @@ class _HeroWeatherHeader extends ConsumerWidget {
                   condition: heroCondition,
                   solarPhase: heroPhase,
                   size: 56,
+                  ignoreOsReducedMotion:
+                      atmoAccessibility.ignoreOsReducedMotion,
                   animate: animateHeroIcon,
                   allowFlashPulse: allowHeroFlash,
                 ),

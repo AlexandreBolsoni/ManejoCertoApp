@@ -163,8 +163,8 @@ class AppUpdateService {
   static const String apkAssetName = 'ManejoCerto-Android.apk';
   static const String sha256AssetName = 'ManejoCerto-Android.apk.sha256';
 
-  static const String fallbackVersionName = '2.24.4';
-  static const int fallbackVersionCode = 231;
+  static const String fallbackVersionName = '2.24.5';
+  static const int fallbackVersionCode = 232;
 
   static const MethodChannel _channel =
       MethodChannel('br.app.manejocerto/app_update');

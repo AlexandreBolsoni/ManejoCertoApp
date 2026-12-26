@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.4/ManejoCerto-v2.24.4.apk">
-    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.4" />
+  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.5/ManejoCerto-v2.24.5.apk">
+    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.5" />
   </a>
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases">
     <img src="https://img.shields.io/badge/Releases-Histórico%20de%20Versões-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Ver todas as versões no GitHub Releases" />
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.4-15803D?style=flat-square" alt="Versão v2.24.4" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.5-15803D?style=flat-square" alt="Versão v2.24.5" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,13 +23,15 @@
 
 ---
 
-## Download Direto (Android) — `v2.24.4`
+## Download Direto (Android) — `v2.24.5`
 
-> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.4.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.4/ManejoCerto-v2.24.4.apk)**
+> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.5.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.5/ManejoCerto-v2.24.5.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.24.4`** (122 testes validados · `flutter analyze` com 0 alertas).
-- **Novidades da `v2.24.4`:**
+- **Versão atual na branch `main`:** **`v2.24.5`** (122 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v2.24.5`:**
+  - **Diagnóstico nativo de animações Android (`SystemDiagnosticsChannel`):** identifica automaticamente se a trava do sistema vem da **Economia de bateria** (`PowerManager.isPowerSaveMode`), da **Escala de duração do Animator = 0×** ou de **Acessibilidade → Remover animações**, exibindo o motivo exato, botão `(i)` com passo a passo e atalho direto para a tela certa dos Ajustes do Android.
+  - **Opção "Forçar animações neste app":** permite ao produtor ignorar explicitamente a restrição do sistema operacional apenas dentro do Manejo Certo, liberando imediatamente o céu animado e o controle livre de **Sem clarões de raio na tela**.
   - **Reestilização simétrica das telas de Cadastro (Conta e Propriedade):** cabeçalho bilateral (`44dp` esquerda · `BrandLogo` central · `44dp` direita), rótulos externos uniformes acima de todos os campos, barra de etapas 50/50 (`1 · Local e Mapa` | `2 · Lavoura e Culturas`), 2 cards limpos, atalhos rápidos de culturas e barra fixa inferior para salvar.
   - **Atualização com salto direto garantido:** `AppUpdateService` agora consulta a lista de releases publicadas sem cache (`releases?per_page=12`) e escolhe sempre a maior versão semântica com APK anexado, pulando versões intermediárias em um único download.
   - **Switch "Sem clarões de raio" destravado no modo Suaves:** agora pode ser ligado/desligado livremente tanto em `Completas` quanto em `Suaves`, exibindo motivo claro quando bloqueado em `Estáticas` ou por acessibilidade do Android.

@@ -482,6 +482,21 @@ void main() {
       expect(staticMode.allowLightningFlashes(osDisableAnimations: false), isFalse);
       expect(staticMode.allowSensorParallax(osDisableAnimations: false), isFalse);
 
+      // Opt-in explicito "Forcar animacoes neste app" ignora trava do SO mantendo respeito ao switch de raios.
+      const forcedFull = AtmosphereAccessibilitySettings(
+        comfortMode: AnimationComfortMode.full,
+        disableLightningFlashes: false,
+        ignoreOsReducedMotion: true,
+      );
+      expect(forcedFull.allowLightningFlashes(osDisableAnimations: true), isTrue);
+      expect(forcedFull.allowSensorParallax(osDisableAnimations: true), isTrue);
+      expect(
+        forcedFull.copyWith(disableLightningFlashes: true).allowLightningFlashes(
+              osDisableAnimations: true,
+            ),
+        isFalse,
+      );
+
       const online = NetworkQualitySnapshot(
         isOnline: true,
         transportTypes: [],

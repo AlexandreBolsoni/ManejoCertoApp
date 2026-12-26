@@ -21,6 +21,7 @@ class AnimatedWeatherHeroIcon extends StatefulWidget {
     this.size = 56,
     this.animate = true,
     this.allowFlashPulse = true,
+    this.ignoreOsReducedMotion = false,
     this.moonDateUtc,
   });
 
@@ -29,6 +30,7 @@ class AnimatedWeatherHeroIcon extends StatefulWidget {
   final double size;
   final bool animate;
   final bool allowFlashPulse;
+  final bool ignoreOsReducedMotion;
   final DateTime? moonDateUtc;
 
   @override
@@ -63,7 +65,8 @@ class _AnimatedWeatherHeroIconState extends State<AnimatedWeatherHeroIcon>
   @override
   void didUpdateWidget(covariant AnimatedWeatherHeroIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animate != widget.animate) {
+    if (oldWidget.animate != widget.animate ||
+        oldWidget.ignoreOsReducedMotion != widget.ignoreOsReducedMotion) {
       _syncTicker();
     }
   }
@@ -75,7 +78,9 @@ class _AnimatedWeatherHeroIconState extends State<AnimatedWeatherHeroIcon>
   }
 
   bool get _shouldAnimate =>
-      widget.animate && _appActive && !_osDisableAnimations;
+      widget.animate &&
+      _appActive &&
+      (widget.ignoreOsReducedMotion || !_osDisableAnimations);
 
   void _syncTicker() {
     if (_shouldAnimate) {

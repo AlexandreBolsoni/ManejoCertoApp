@@ -188,7 +188,9 @@ class AppShell extends ConsumerWidget {
     final atmoAccessibility = ref.watch(atmosphereAccessibilityProvider);
     final tierConfig = AtmosphereQualityTierConfig.resolve(
       network: network,
-      disableAnimations: MediaQuery.disableAnimationsOf(context),
+      disableAnimations: atmoAccessibility.effectiveOsDisableAnimations(
+        MediaQuery.disableAnimationsOf(context),
+      ),
       comfortMode: atmoAccessibility.comfortMode,
     );
     final currentPath = GoRouterState.of(context).uri.path;

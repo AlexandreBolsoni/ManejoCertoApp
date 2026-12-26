@@ -111,7 +111,9 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
       );
 
   AtmosphereQualityTierConfig _effectiveTier(BuildContext context) {
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final disableAnimations = widget.accessibility.effectiveOsDisableAnimations(
+      MediaQuery.disableAnimationsOf(context),
+    );
     if (disableAnimations) return AtmosphereQualityTierConfig.minimal;
     final requested = widget.tierConfig ??
         (widget.dataSaverActive
@@ -433,9 +435,11 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
         (atmo.condition == SkyWeatherCondition.clear ||
             atmo.condition == SkyWeatherCondition.partlyCloudy ||
             atmo.condition == SkyWeatherCondition.cloudy);
-    final osDisabled = MediaQuery.disableAnimationsOf(context);
+    final osDisabled = widget.accessibility.effectiveOsDisableAnimations(
+      MediaQuery.disableAnimationsOf(context),
+    );
     final allowFlashes = widget.accessibility.allowLightningFlashes(
-      osDisableAnimations: osDisabled,
+      osDisableAnimations: MediaQuery.disableAnimationsOf(context),
     );
     final allowGlassDrops = tier.tier == AtmosphereQualityTier.high &&
         widget.accessibility.comfortMode == AnimationComfortMode.full &&
