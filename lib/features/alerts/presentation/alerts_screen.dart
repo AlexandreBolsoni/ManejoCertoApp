@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../app/router/app_routes.dart';
 import '../../../core/notifications/alert_resolution_store.dart';
 import '../../../core/responsive/responsive.dart';
 import '../../../core/theme/theme.dart';
@@ -107,15 +105,15 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Alertas',
+                  'Alertas e Notificações',
                   style: context.mcText.headlineLarge?.copyWith(
                     color: mc.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Avisos oficiais da propriedade (INMET e Defesa Civil). '
-                  'Configure notificações do celular em Preferências.',
+                  'Avisos oficiais do INMET e Defesa Civil para sua propriedade. '
+                  'Toque em Configurar avisos para escolher o que notificar no celular.',
                   style: context.mcText.bodyMedium?.copyWith(
                     color: mc.textSecondary,
                   ),
@@ -134,9 +132,9 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _AmberActionButton(
-                      label: 'Preferências',
+                      label: 'Configurar avisos',
                       icon: AppIconName.sliders,
-                      onPressed: () => context.go(AppRoutes.preferences),
+                      onPressed: () => _openNotificationSettings(context),
                     ),
                   ),
                 ],
@@ -271,6 +269,78 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
           ),
         ),
       ],
+      ),
+    );
+  }
+
+  void _openNotificationSettings(BuildContext context) {
+    final mc = context.mcColors;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => DraggableScrollableSheet(
+        initialChildSize: 0.78,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        expand: false,
+        builder: (_, scrollCtrl) => Container(
+          decoration: BoxDecoration(
+            color: mc.bgCardStrong,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+            border: Border.all(color: mc.borderSubtle),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: mc.borderSubtle,
+                    borderRadius: AppRadii.pillBorder,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 10, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Configurar notificações',
+                          style: sheetCtx.mcText.titleLarge?.copyWith(
+                            color: mc.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Fechar',
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                        icon: Icon(Icons.close_rounded, color: mc.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                    children: const [
+                      NotificationPreferencesCard(
+                        initiallyExpanded: true,
+                        highlighted: false,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

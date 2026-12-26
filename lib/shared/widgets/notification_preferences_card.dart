@@ -269,6 +269,19 @@ class _NotificationPreferencesCardState
                     'Boletim curto pela manhã com previsão do dia (máx. 1 vez por dia).',
                   ),
                 ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: prefs.simpleLanguageAlerts,
+                  onChanged: (v) => _savePrefs(
+                    accountId,
+                    prefs.copyWith(simpleLanguageAlerts: v),
+                  ),
+                  title: const Text('Alertas em linguagem simples'),
+                  subtitle: const Text(
+                    'Explica o risco de forma direta no campo, sem termos técnicos.',
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Text(
                   'Testar como a notificação aparece no celular:',

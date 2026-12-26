@@ -10,11 +10,9 @@ import '../../../core/theme/theme.dart';
 import '../../../data/data_providers.dart';
 import '../../../data/models/account_models.dart';
 import '../../../data/repositories/device_preferences_repository.dart';
-import '../../../data/sync/outbox_sync_coordinator.dart';
 import '../../../shared/widgets/widgets.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/widgets/account_profile_card.dart';
-import '../../auth/presentation/widgets/logout_pending_dialog.dart';
 import '../../auth/presentation/widgets/permissions_consent_sheet.dart';
 
 enum AccountHubSection {
@@ -23,9 +21,10 @@ enum AccountHubSection {
   preferences,
 }
 
-/// Telas `/mais`, `/conta` e `/preferencias` fieis as capturas oficiais
-/// (Screenshots #7, #9 e #10), com switches reais persistidos em Drift/outbox.
-class AccountHubScreen extends ConsumerWidget {
+/// Hub unificado de Conta e Configuracoes (`/mais`, `/conta`, `/preferencias`),
+/// acessado pelo botao `Mais` no topo flutuante.
+/// Notificacoes e Alertas agora ficam separados exclusivamente na aba de Alertas.
+class AccountHubScreen extends ConsumerStatefulWidget {
   const AccountHubScreen({
     super.key,
     required this.section,
@@ -34,7 +33,82 @@ class AccountHubScreen extends ConsumerWidget {
   final AccountHubSection section;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountHubScreen> createState() => _AccountHubScreenState();
+}
+
+class _AccountHubScreenState extends ConsumerState<AccountHubScreen> {
+  late bool _marketExpanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _marketExpanded = widget.section == AccountHubSection.preferences;
+  }
+
+  @override
+  void didUpdateWidget(covariant AccountHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section != widget.section &&
+        widget.section == AccountHubSection.preferences) {
+      _marketExpanded = true;
+    }
+  }
+
+  void _showSettingHelp(BuildContext context, String title, String body) {
+    final mc = context.mcColors;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: mc.bgCardStrong,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: mc.borderSubtle),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: sheetCtx.mcText.titleMedium?.copyWith(
+                        color: mc.textPrimary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fechar',
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                    icon: Icon(Icons.close_rounded, color: mc.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                body,
+                style: sheetCtx.mcText.bodyMedium?.copyWith(
+                  color: mc.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mc = context.mcColors;
     final themeState = ref.watch(themeControllerProvider);
     final network = ref.watch(networkQualityProvider);
@@ -53,22 +127,28 @@ class AccountHubScreen extends ConsumerWidget {
           .setEnabled(next.offlineSyncEnabled);
     }
 
-    final (title, subtitle) = switch (section) {
+    final (title, subtitle) = switch (widget.section) {
       AccountHubSection.hub => (
-          'Mais, Conta e Ajustes',
-          'Perfil unificado com Minha Conta, personalização da tela Mercado, '
-              'aparência e preferências.',
+          'Conta e Ajustes',
+          'Gerencie sua conta, aparência do aplicativo e preferências do campo.',
         ),
       AccountHubSection.account => (
-          'Minha Conta e Ajustes',
-          'Seu perfil, segurança da conta, opções de exibição do Mercado e '
-              'preferências do aplicativo.',
+          'Minha Conta',
+          'Seu perfil, segurança da conta e ajustes gerais do aplicativo.',
         ),
       AccountHubSection.preferences => (
-          'Preferências e Mercado',
-          'Defina o que aparece no Mercado, a aparência e suas preferências do campo.',
+          'Preferências',
+          'Escolha o que ver no Mercado e ajuste o aplicativo para o dia a dia no campo.',
         ),
     };
+
+    final activeMarketBlocks = [
+      prefs.marketVisibility.showCurrencies,
+      prefs.marketVisibility.showWeeklyChart,
+      prefs.marketVisibility.showNationalQuotes,
+      prefs.marketVisibility.showExteriorQuotes,
+      prefs.marketVisibility.showCeasaSection,
+    ].where((v) => v).length;
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -84,7 +164,7 @@ class AccountHubScreen extends ConsumerWidget {
                   color: mc.textPrimary,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 subtitle,
                 style: context.mcText.bodyMedium?.copyWith(
@@ -92,112 +172,39 @@ class AccountHubScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              if (section == AccountHubSection.hub) ...[
-                // Grade simetrica 2x2 de atalhos rapidos no Mais (mantendo Conta aqui e no topo)
-                AppCard(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _QuickShortcutTile(
-                              icon: AppIconName.user,
-                              label: 'Conta',
-                              onTap: () => context.go(AppRoutes.account),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _QuickShortcutTile(
-                              icon: AppIconName.sliders,
-                              label: 'Ajustes',
-                              onTap: () => context.go(AppRoutes.preferences),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _QuickShortcutTile(
-                              icon: AppIconName.bell,
-                              label: 'Alertas',
-                              onTap: () => context.go(AppRoutes.alerts),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _QuickShortcutTile(
-                              icon: AppIconName.shield,
-                              label: 'Fontes',
-                              onTap: () => context.go(AppRoutes.sources),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (authState.isAuthenticated) ...[
-                        const SizedBox(height: 8),
-                        AppButton(
-                          label: 'Sair da conta',
-                          icon: AppIconName.logout,
-                          variant: AppButtonVariant.quiet,
-                          expanded: true,
-                          onPressed: authState.isBusy
-                              ? null
-                              : () async {
-                                  final notifier =
-                                      ref.read(authSessionProvider.notifier);
-                                  final pending =
-                                      await notifier.countPendingOutbox();
-                                  if (!context.mounted) return;
-                                  var action =
-                                      LogoutPendingAction.keepPendingForUid;
-                                  if (pending > 0) {
-                                    final selected =
-                                        await LogoutPendingDialog.show(
-                                      context,
-                                      pendingCount: pending,
-                                    );
-                                    if (selected == null || !context.mounted) {
-                                      return;
-                                    }
-                                    action = selected;
-                                  }
-                                  await notifier.signOut(action);
-                                },
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              if (widget.section != AccountHubSection.preferences) ...[
+                // Conta do produtor no topo
+                const AccountProfileCard(),
                 const SizedBox(height: AppSpacing.md),
-              ],
-              if (section != AccountHubSection.preferences) ...[
-                // Tema do aplicativo (Screenshots #7 e #9)
+                // Aparência compacta
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Tema do aplicativo',
-                        style: context.mcText.titleLarge,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Tema do aplicativo',
+                              style: context.mcText.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          AppStatusBadge(
+                            label: themeState.isSolarNightMode
+                                ? 'Noturno solar'
+                                : themeState.preference.label,
+                            tone: AppBadgeTone.brand,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'No Claro, o app escurece ao pôr do sol e clareia no amanhecer.',
+                        'No Claro, o fundo acompanha o sol e escurece à noite.',
                         style: context.mcText.bodySmall?.copyWith(
                           color: mc.textSecondary,
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      AppStatusBadge(
-                        label: themeState.isSolarNightMode
-                            ? 'Noturno solar'
-                            : themeState.preference.label,
-                        tone: AppBadgeTone.brand,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Container(
@@ -226,116 +233,29 @@ class AccountHubScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                // Modo visitante / AccountProfileCard (Screenshots #7 e #9)
-                const AccountProfileCard(),
-                const SizedBox(height: AppSpacing.md),
               ],
-              // Card de Notificacoes e Alertas no Celular (aberto no topo de Preferencias, retratil no Mais)
-              NotificationPreferencesCard(
-                initiallyExpanded: section == AccountHubSection.preferences,
-                highlighted: section == AccountHubSection.preferences,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              // Card "O que mostrar no Mercado" (Screenshot #10)
-              AppCard(
-                highlighted: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'O que mostrar no Mercado',
-                      style: context.mcText.headlineMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Escolha quais blocos e cotações você quer ver ou ocultar '
-                      'na tela de Mercado.',
-                      style: context.mcText.bodyMedium?.copyWith(
-                        color: mc.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _MarketToggleTile(
-                      title: 'Moedas do dia (Dólar e Euro)',
-                      subtitle: 'Exibe os cartões de câmbio ao vivo no topo do Mercado',
-                      value: prefs.marketVisibility.showCurrencies,
-                      onChanged: (v) => savePrefs(
-                        prefs.copyWith(
-                          marketVisibility: prefs.marketVisibility.copyWith(
-                            showCurrencies: v,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _MarketToggleTile(
-                      title: 'Gráfico de evolução (15 dias)',
-                      subtitle: 'Exibe o gráfico interativo dos últimos 15 dias',
-                      value: prefs.marketVisibility.showWeeklyChart,
-                      onChanged: (v) => savePrefs(
-                        prefs.copyWith(
-                          marketVisibility: prefs.marketVisibility.copyWith(
-                            showWeeklyChart: v,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _MarketToggleTile(
-                      title: 'Valores Nacionais (Café, Boi, Grãos)',
-                      subtitle: 'Café Arábica, Conilon, Boi Gordo, Soja, Milho e Trigo',
-                      value: prefs.marketVisibility.showNationalQuotes,
-                      onChanged: (v) => savePrefs(
-                        prefs.copyWith(
-                          marketVisibility: prefs.marketVisibility.copyWith(
-                            showNationalQuotes: v,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _MarketToggleTile(
-                      title: 'Exportação e Exterior (Tonelada)',
-                      subtitle: 'Preços internacionais convertidos em dólar e reais',
-                      value: prefs.marketVisibility.showExteriorQuotes,
-                      onChanged: (v) => savePrefs(
-                        prefs.copyWith(
-                          marketVisibility: prefs.marketVisibility.copyWith(
-                            showExteriorQuotes: v,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _MarketToggleTile(
-                      title: 'CEASA-ES (Unidade Grande Vitória)',
-                      subtitle: 'Espelho diário de hortifrúti com conversor de caixa',
-                      value: prefs.marketVisibility.showCeasaSection,
-                      onChanged: (v) => savePrefs(
-                        prefs.copyWith(
-                          marketVisibility: prefs.marketVisibility.copyWith(
-                            showCeasaSection: v,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              // Preferencias operacionais (Q8)
+              // Preferências do campo — minimalista e explicativo para qualquer produtor
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const AppCardTopline(
-                      label: 'Preferências do campo (Q8)',
+                      label: 'Preferências do campo',
                       leading: AppIcon(AppIconName.sliders, size: 16),
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Modo Economia Rural'),
-                      subtitle: Text(
-                        'Reduz grade espacial (3×3), prioriza cache e desliga '
-                        'efeitos pesados. Estado: ${network.reason.label}.',
+                    const SizedBox(height: 4),
+                    Text(
+                      'Toque em (i) ao lado de qualquer opção para entender como funciona.',
+                      style: context.mcText.bodySmall?.copyWith(
+                        color: mc.textMuted,
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    _MinimalSwitchRow(
+                      title: 'Economizar internet na roça',
+                      summary: network.isDataSaverActive
+                          ? 'Ativo · usa menos dados em sinal fraco'
+                          : 'Reduz o consumo de dados e bateria',
                       value: network.manualRuralDataSaver,
                       onChanged: (v) {
                         ref
@@ -343,78 +263,190 @@ class AccountHubScreen extends ConsumerWidget {
                             .setManualRuralDataSaver(v);
                         savePrefs(prefs.copyWith(ruralDataSaver: v));
                       },
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Sincronização automática offline'),
-                      subtitle: const Text(
-                        'Controla a fila automática em background e WorkManager.',
+                      onInfo: () => _showSettingHelp(
+                        context,
+                        'Economizar internet na roça',
+                        'Quando ligado, o aplicativo baixa menos dados do radar e da previsão, aproveita melhor as informações salvas no aparelho e economiza bateria em áreas com sinal fraco (3G/4G instável).',
                       ),
+                    ),
+                    const Divider(height: 14),
+                    _MinimalSwitchRow(
+                      title: 'Atualizar sozinho com internet',
+                      summary: 'Sincroniza seus registros quando o sinal voltar',
                       value: prefs.offlineSyncEnabled,
                       onChanged: (v) =>
                           savePrefs(prefs.copyWith(offlineSyncEnabled: v)),
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Sistema métrico (°C, km/h, mm, ha)'),
-                      subtitle: const Text(
-                        'Desative para exibir °F, mph, in e acres.',
+                      onInfo: () => _showSettingHelp(
+                        context,
+                        'Atualizar sozinho com internet',
+                        'Permite que o aplicativo salve seus relatos de chuva e atualize os dados da propriedade automaticamente assim que o celular encontrar sinal de internet.',
                       ),
+                    ),
+                    const Divider(height: 14),
+                    _MinimalSwitchRow(
+                      title: 'Medidas do Brasil (°C, km/h, mm)',
+                      summary: prefs.metricUnits
+                          ? 'Graus Celsius, quilômetros e milímetros'
+                          : 'Padrão americano (°F, mph, polegadas)',
                       value: prefs.metricUnits,
                       onChanged: (v) =>
                           savePrefs(prefs.copyWith(metricUnits: v)),
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Alertas em linguagem simples'),
-                      subtitle: const Text(
-                        'Mostra orientação direta de campo em vez de jargão técnico.',
+                      onInfo: () => _showSettingHelp(
+                        context,
+                        'Unidades de medida',
+                        'Mantém temperaturas em °C, vento em km/h, chuva em milímetros (mm) e áreas em hectares (ha). Desligue apenas se preferir usar °F, mph e acres.',
                       ),
-                      value: prefs.simpleLanguageAlerts,
-                      onChanged: (v) =>
-                          savePrefs(prefs.copyWith(simpleLanguageAlerts: v)),
                     ),
-                    const Divider(height: 20),
+                    const Divider(height: 18),
                     const _WidgetVisualStyleSection(),
-                    const Divider(height: 20),
+                    const Divider(height: 18),
                     const _AnimationAccessibilitySection(),
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              _AtmosphereSimulatorCard(),
+              // Card retrátil "O que mostrar no Mercado" (mantem a tela curta e limpa)
+              AppCard(
+                highlighted: widget.section == AccountHubSection.preferences,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () =>
+                          setState(() => _marketExpanded = !_marketExpanded),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            const AppIconBadge(
+                              icon: AppIconName.chart,
+                              size: 36,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'O que mostrar no Mercado',
+                                    style:
+                                        context.mcText.titleMedium?.copyWith(
+                                      color: mc.textPrimary,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    '$activeMarketBlocks de 5 seções visíveis',
+                                    style: context.mcText.bodySmall?.copyWith(
+                                      color: mc.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _marketExpanded
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              size: 20,
+                              color: mc.textMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_marketExpanded) ...[
+                      const SizedBox(height: 12),
+                      _MarketToggleTile(
+                        title: 'Moedas do dia (Dólar e Euro)',
+                        subtitle: 'Câmbio ao vivo no topo do Mercado',
+                        value: prefs.marketVisibility.showCurrencies,
+                        onChanged: (v) => savePrefs(
+                          prefs.copyWith(
+                            marketVisibility: prefs.marketVisibility.copyWith(
+                              showCurrencies: v,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _MarketToggleTile(
+                        title: 'Gráfico de evolução (15 dias)',
+                        subtitle: 'Histórico recente de preços',
+                        value: prefs.marketVisibility.showWeeklyChart,
+                        onChanged: (v) => savePrefs(
+                          prefs.copyWith(
+                            marketVisibility: prefs.marketVisibility.copyWith(
+                              showWeeklyChart: v,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _MarketToggleTile(
+                        title: 'Valores Nacionais',
+                        subtitle: 'Café, Boi Gordo, Soja, Milho e Trigo',
+                        value: prefs.marketVisibility.showNationalQuotes,
+                        onChanged: (v) => savePrefs(
+                          prefs.copyWith(
+                            marketVisibility: prefs.marketVisibility.copyWith(
+                              showNationalQuotes: v,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _MarketToggleTile(
+                        title: 'Exportação e Exterior',
+                        subtitle: 'Preços por tonelada em dólar',
+                        value: prefs.marketVisibility.showExteriorQuotes,
+                        onChanged: (v) => savePrefs(
+                          prefs.copyWith(
+                            marketVisibility: prefs.marketVisibility.copyWith(
+                              showExteriorQuotes: v,
+                            ),
+                          ),
+                        ),
+                      ),
+                      _MarketToggleTile(
+                        title: 'CEASA-ES (Grande Vitória)',
+                        subtitle: 'Boletim diário de frutas e hortaliças',
+                        value: prefs.marketVisibility.showCeasaSection,
+                        onChanged: (v) => savePrefs(
+                          prefs.copyWith(
+                            marketVisibility: prefs.marketVisibility.copyWith(
+                              showCeasaSection: v,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               const SizedBox(height: AppSpacing.md),
               const AppUpdateHubCard(),
               const SizedBox(height: AppSpacing.md),
               AppCard(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
                   children: [
                     _HubLinkTile(
                       icon: AppIconName.shield,
                       label: 'Permissões e privacidade',
-                      subtitle: 'GPS, alertas severos e telemetria opt-in',
+                      subtitle: 'Veja como o app usa GPS e notificações',
                       onTap: () => PermissionsConsentSheet.show(context),
                     ),
                     const Divider(height: 1),
                     _HubLinkTile(
-                      icon: AppIconName.bell,
-                      label: 'Alertas e Notificações',
-                      subtitle: 'Central de alertas oficiais',
-                      onTap: () => context.go(AppRoutes.alerts),
-                    ),
-                    const Divider(height: 1),
-                    _HubLinkTile(
                       icon: AppIconName.shield,
-                      label: 'Bases e Fontes',
-                      subtitle: 'Provedores e banco local SQLite',
+                      label: 'Fontes dos dados',
+                      subtitle: 'Origem das previsões, cotações e alertas',
                       onTap: () => context.go(AppRoutes.sources),
                     ),
                     const Divider(height: 1),
                     _HubLinkTile(
                       icon: AppIconName.location,
-                      label: 'Configurar localização',
-                      subtitle: 'Busca CEP/IBGE e cadastro de propriedade',
+                      label: 'Cadastrar nova propriedade',
+                      subtitle: 'CEP, mapa e culturas da lavoura',
                       onTap: () => context.push(AppRoutes.locationSetup),
                     ),
                   ],
@@ -434,6 +466,77 @@ final _accountPrefsProvider =
       .watch(accountPreferencesRepositoryProvider)
       .watchPreferences(accountId);
 });
+
+class _MinimalSwitchRow extends StatelessWidget {
+  const _MinimalSwitchRow({
+    required this.title,
+    required this.summary,
+    required this.value,
+    required this.onChanged,
+    required this.onInfo,
+  });
+
+  final String title;
+  final String summary;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback onInfo;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: context.mcText.titleSmall?.copyWith(
+                        color: mc.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: onInfo,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: mc.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                summary,
+                style: context.mcText.bodySmall?.copyWith(
+                  color: mc.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Switch.adaptive(
+          value: value,
+          activeTrackColor: mc.brandPrimary,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
 
 class _ThemeSegmentPill extends StatelessWidget {
   const _ThemeSegmentPill({
@@ -510,36 +613,21 @@ class _MarketToggleTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: mc.bgCardSubtle,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: mc.borderSubtle),
       ),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: mc.brandSoftBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            alignment: Alignment.center,
-            child: AppIcon(
-              AppIconName.chart,
-              size: 16,
-              color: mc.brandSoftText,
-            ),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: context.mcText.titleSmall),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
                   subtitle,
                   style: context.mcText.bodySmall?.copyWith(
@@ -578,8 +666,8 @@ class _HubLinkTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     return ListTile(
-      minVerticalPadding: 10,
-      leading: AppIconBadge(icon: icon, size: 40, iconSize: 18),
+      minVerticalPadding: 8,
+      leading: AppIconBadge(icon: icon, size: 38, iconSize: 17),
       title: Text(label, style: context.mcText.titleSmall),
       subtitle: Text(
         subtitle,
@@ -587,159 +675,6 @@ class _HubLinkTile extends StatelessWidget {
       ),
       trailing: AppIcon(AppIconName.chevron, size: 18, color: mc.textMuted),
       onTap: onTap,
-    );
-  }
-}
-
-class _AtmosphereSimulatorCard extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mc = context.mcColors;
-    final selected = ref.watch(atmospherePreviewProvider);
-    final activeTier = ref.watch(activeAtmosphereTierProvider);
-
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppCardTopline(
-            label: 'Simulador de céu e animações',
-            leading: const AppIcon(AppIconName.sun, size: 16),
-            trailing: AppStatusBadge(
-              label: 'Tier ${activeTier.level} · ${activeTier.label}',
-              tone: activeTier.level >= 2
-                  ? AppBadgeTone.brand
-                  : AppBadgeTone.warning,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Pré-visualize ao vivo cada fase solar e tempestade no fundo do app '
-            '(inclusive pré-tempestade noturna e granizo). Em Economia Rural ou '
-            'offline, o fundo entra em Tier 1.',
-            style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final scenario in AtmospherePreviewScenario.values)
-                _ScenarioPill(
-                  label: scenario.label,
-                  selected: selected == scenario,
-                  onTap: () => ref
-                      .read(atmospherePreviewProvider.notifier)
-                      .select(scenario),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ScenarioPill extends StatelessWidget {
-  const _ScenarioPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final fg = selected ? mc.onBrand : mc.textPrimary;
-    return Material(
-      color: selected ? mc.brandPrimary : mc.bgCardSubtle,
-      borderRadius: AppRadii.pillBorder,
-      child: InkWell(
-        borderRadius: AppRadii.pillBorder,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 34),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.pillBorder,
-            border: Border.all(
-              color: selected ? mc.brandPrimary : mc.borderSubtle,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (selected) ...[
-                Icon(Icons.check_rounded, size: 14, color: fg),
-                const SizedBox(width: 4),
-              ],
-              Text(
-                label,
-                maxLines: 1,
-                style: context.mcText.labelSmall?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickShortcutTile extends StatelessWidget {
-  const _QuickShortcutTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final AppIconName icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    return Material(
-      color: mc.bgCardSubtle,
-      borderRadius: AppRadii.mdBorder,
-      child: InkWell(
-        borderRadius: AppRadii.mdBorder,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 54),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.mdBorder,
-            border: Border.all(color: mc.borderSubtle),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              AppIcon(icon, size: 17, color: mc.brandSoftText),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.mcText.labelLarge?.copyWith(
-                    color: mc.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -757,18 +692,18 @@ class _WidgetVisualStyleSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Aparência dos widgets na tela inicial',
+          'Visual dos widgets na tela inicial',
           style: context.mcText.titleSmall?.copyWith(
             color: mc.textPrimary,
             fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           style.description,
           style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<WidgetVisualStyle>(
@@ -812,18 +747,18 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Animações climáticas e acessibilidade',
+          'Animações do céu',
           style: context.mcText.titleSmall?.copyWith(
             color: mc.textPrimary,
             fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           settings.comfortMode.description,
           style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<AnimationComfortMode>(
@@ -850,38 +785,46 @@ class _AnimationAccessibilitySection extends ConsumerWidget {
         ),
         if (osReducedMotion) ...[
           const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: mc.bgCardSubtle,
-              borderRadius: AppRadii.mdBorder,
-              border: Border.all(color: mc.borderSubtle),
-            ),
-            child: Text(
-              'Redução de movimento ativa no sistema operacional: animações '
-              'mantidas em modo estático automaticamente.',
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.textSecondary,
-              ),
-            ),
+          Text(
+            'Seu celular está com redução de movimento ligada — animações mantidas paradas automaticamente.',
+            style: context.mcText.bodySmall?.copyWith(color: mc.textMuted),
           ),
         ],
-        const SizedBox(height: 4),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Desativar flashes de relâmpago (WCAG 2.3.1)'),
-          subtitle: const Text(
-            'Remove completamente clarões luminosos em tempestades, mantendo '
-            'nuvens e chuva normalmente.',
-          ),
-          value: settings.disableLightningFlashes ||
-              settings.comfortMode != AnimationComfortMode.full ||
-              osReducedMotion,
-          onChanged: (settings.comfortMode == AnimationComfortMode.full &&
-                  !osReducedMotion)
-              ? (v) => controller.setDisableLightningFlashes(v)
-              : null,
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sem clarões de raio na tela',
+                    style: context.mcText.titleSmall?.copyWith(
+                      color: mc.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Remove flashes luminosos em tempestades.',
+                    style: context.mcText.bodySmall?.copyWith(
+                      color: mc.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Switch.adaptive(
+              activeTrackColor: mc.brandPrimary,
+              value: settings.disableLightningFlashes ||
+                  settings.comfortMode != AnimationComfortMode.full ||
+                  osReducedMotion,
+              onChanged: (settings.comfortMode == AnimationComfortMode.full &&
+                      !osReducedMotion)
+                  ? (v) => controller.setDisableLightningFlashes(v)
+                  : null,
+            ),
+          ],
         ),
       ],
     );

@@ -37,7 +37,6 @@ const _primaryDestinations = [
   _ShellDestination(label: 'Radar', icon: AppIconName.map, branchIndex: 1),
   _ShellDestination(label: 'Locais', icon: AppIconName.location, branchIndex: 2),
   _ShellDestination(label: 'Mercado', icon: AppIconName.chart, branchIndex: 3),
-  _ShellDestination(label: 'Mais', icon: AppIconName.more, branchIndex: 4),
 ];
 
 /// Conta alertas oficiais nao expirados e nao resolvidos/apagados salvos no SQLite.
@@ -238,9 +237,7 @@ class AppShell extends ConsumerWidget {
                           alertCount: alertCount,
                           isAuthenticated: isAuthenticated,
                           onTapAlerts: () => context.go(AppRoutes.alerts),
-                          onTapAccount: () => isAuthenticated
-                              ? context.go(AppRoutes.account)
-                              : context.push(AppRoutes.login),
+                          onTapMore: () => context.go(AppRoutes.more),
                         ),
                       ),
                       if (showNetworkStrip)
@@ -366,6 +363,7 @@ class AppShell extends ConsumerWidget {
                 alertCount: alertCount,
                 onSelectBranch: _selectBranch,
                 onTapAlerts: () => context.go(AppRoutes.alerts),
+                onTapMore: () => context.go(AppRoutes.more),
                 onTapSources: () => context.go(AppRoutes.sources),
               ),
               VerticalDivider(
@@ -426,21 +424,24 @@ class _CompactTopBar extends StatelessWidget {
     required this.alertCount,
     required this.isAuthenticated,
     required this.onTapAlerts,
-    required this.onTapAccount,
+    required this.onTapMore,
   });
 
   final String currentPath;
   final int alertCount;
   final bool isAuthenticated;
   final VoidCallback onTapAlerts;
-  final VoidCallback onTapAccount;
+  final VoidCallback onTapMore;
 
   @override
   Widget build(BuildContext context) {
     final isDark = context.isDarkMode;
     final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
     final alertsActive = currentPath == AppRoutes.alerts;
-    final accountActive = currentPath == AppRoutes.account;
+    final moreActive = currentPath == AppRoutes.more ||
+        currentPath == AppRoutes.account ||
+        currentPath == AppRoutes.preferences ||
+        currentPath == AppRoutes.sources;
     final pillBg = (glass?.mobileNavBg ??
             (isDark ? const Color(0xFF0A0F18) : Colors.white))
         .withValues(alpha: isDark ? 0.56 : 0.72);
@@ -448,8 +449,33 @@ class _CompactTopBar extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.16)
         : Colors.black.withValues(alpha: 0.08);
 
-    // Cabecalho 100% flutuante (sem faixa retangular nem bordas aninhadas):
-    // apenas a pilula da logo e a capsula de acoes flutuam com vidro limpo.
+    Widget buildFloatingCapsule({required Widget child}) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: AppRadii.pillBorder,
+          boxShadow: AppShadows.floatingNav(isDark),
+        ),
+        child: ClipRRect(
+          borderRadius: AppRadii.pillBorder,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              height: 48,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: pillBg,
+                borderRadius: AppRadii.pillBorder,
+                border: Border.all(color: pillBorder),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Cabecalho 100% flutuante com 3 capsulas independentes:
+    // Logo a esquerda; Sino de Notificacoes separado do botao Conta/Mais a direita.
     return Row(
       children: [
         Flexible(
@@ -464,9 +490,7 @@ class _CompactTopBar extends StatelessWidget {
                 filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                 child: Container(
                   height: 48,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   alignment: Alignment.centerLeft,
                   decoration: BoxDecoration(
                     color: pillBg,
@@ -479,46 +503,75 @@ class _CompactTopBar extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: 8),
         const Spacer(),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.pillBorder,
-            boxShadow: AppShadows.floatingNav(isDark),
+        buildFloatingCapsule(
+          child: _AlertBellButton(
+            count: alertCount,
+            active: alertsActive,
+            onPressed: onTapAlerts,
           ),
-          child: ClipRRect(
-            borderRadius: AppRadii.pillBorder,
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                decoration: BoxDecoration(
-                  color: pillBg,
-                  borderRadius: AppRadii.pillBorder,
-                  border: Border.all(color: pillBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _AlertBellButton(
-                      count: alertCount,
-                      active: alertsActive,
-                      onPressed: onTapAlerts,
-                    ),
-                    const SizedBox(width: 2),
-                    _TopIconButton(
-                      icon: AppIconName.user,
-                      tooltip: isAuthenticated ? 'Minha conta' : 'Entrar',
-                      active: accountActive,
-                      onPressed: onTapAccount,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+        ),
+        const SizedBox(width: 8),
+        buildFloatingCapsule(
+          child: _AccountMorePillButton(
+            active: moreActive,
+            isAuthenticated: isAuthenticated,
+            onPressed: onTapMore,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AccountMorePillButton extends StatelessWidget {
+  const _AccountMorePillButton({
+    required this.active,
+    required this.isAuthenticated,
+    required this.onPressed,
+  });
+
+  final bool active;
+  final bool isAuthenticated;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final fg = active ? mc.onBrand : mc.textPrimary;
+
+    return Semantics(
+      button: true,
+      selected: active,
+      label: isAuthenticated ? 'Conta e Mais configurações' : 'Mais e Entrar',
+      child: Material(
+        color: active ? mc.brandPrimary : Colors.transparent,
+        borderRadius: AppRadii.pillBorder,
+        child: InkWell(
+          borderRadius: AppRadii.pillBorder,
+          onTap: onPressed,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(AppIconName.user, size: 17, color: fg),
+                const SizedBox(width: 6),
+                Text(
+                  'Mais',
+                  style: context.mcText.labelLarge?.copyWith(
+                    color: fg,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -772,6 +825,7 @@ class _TabletNavigationRail extends StatelessWidget {
     required this.alertCount,
     required this.onSelectBranch,
     required this.onTapAlerts,
+    required this.onTapMore,
     required this.onTapSources,
   });
 
@@ -780,6 +834,7 @@ class _TabletNavigationRail extends StatelessWidget {
   final int alertCount;
   final ValueChanged<int> onSelectBranch;
   final VoidCallback onTapAlerts;
+  final VoidCallback onTapMore;
   final VoidCallback onTapSources;
 
   @override
@@ -818,7 +873,9 @@ class _TabletNavigationRail extends StatelessWidget {
                         child: NavigationRail(
                           backgroundColor: Colors.transparent,
                           minWidth: AppSpacing.railWidth,
-                          selectedIndex: currentIndex,
+                          selectedIndex: currentIndex < _primaryDestinations.length
+                              ? currentIndex
+                              : null,
                           onDestinationSelected: onSelectBranch,
                           labelType: NavigationRailLabelType.all,
                           indicatorColor: mc.brandPrimary,
@@ -867,6 +924,15 @@ class _TabletNavigationRail extends StatelessWidget {
                     count: alertCount,
                     active: currentPath == AppRoutes.alerts,
                     onPressed: onTapAlerts,
+                  ),
+                  const SizedBox(height: 8),
+                  _TopIconButton(
+                    icon: AppIconName.user,
+                    tooltip: 'Conta e Mais',
+                    active: currentPath == AppRoutes.more ||
+                        currentPath == AppRoutes.account ||
+                        currentPath == AppRoutes.preferences,
+                    onPressed: onTapMore,
                   ),
                   const SizedBox(height: 8),
                   _TopIconButton(
