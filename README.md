@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk">
-    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android (Última Release)" />
+  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.2/ManejoCerto-v2.24.2.apk">
+    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.2" />
   </a>
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases">
     <img src="https://img.shields.io/badge/Releases-Histórico%20de%20Versões-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Ver todas as versões no GitHub Releases" />
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.1-15803D?style=flat-square" alt="Versão v2.24.1" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.2-15803D?style=flat-square" alt="Versão v2.24.2" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,16 +23,17 @@
 
 ---
 
-## Download Direto (Android) — `v2.24.1`
+## Download Direto (Android) — `v2.24.2`
 
-> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk` · última release publicada)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
+> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.2.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.2/ManejoCerto-v2.24.2.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.24.1`** (120 testes validados · `flutter analyze` com 0 alertas).
-- **Novidades da `v2.24.1`:**
-  - **Card de Irrigação simplificado para o pequeno produtor:** removidos os botões técnicos avançados (`Ativar Nível 2` e `Registrar rega`) e o rodapé técnico `Open-Meteo ... CC BY 4.0` dos cards da tela Hoje, mantendo foco direto nos melhores horários pelo clima completo.
-  - **Janela anterior de hoje garantida:** renovação automática do cache legado com as 24h completas de Hoje (`00h–23h`) e triangulação de 3 modelos (`ECMWF IFS`, `NOAA GFS`, `DWD ICON`), mostrando sempre qual era o melhor horário da manhã já passado junto da próxima opção hoje e do comparativo com amanhã cedo (`★ Amanhã · Melhor opção ›`).
-  - **Triangulação multi-modelo real + contingência:** Open-Meteo consultando **3 modelos NWP** (`ECMWF IFS 0.25°`, `NOAA GFS` e `DWD ICON`) com pesos iguais (`1/3`), mediana robusta, separação de consenso de ocorrência vs. volume de chuva e **MET Norway 2.0** como fallback de contingência (`Expires` ≥ 3h, `CC BY 4.0`).
+- **Versão atual na branch `main`:** **`v2.24.2`** (121 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v2.24.2`:**
+  - **Cards minimalistas de 7 dias fixos (Irrigação e Pulverização):** todos os 7 dias (`Hoje` + 6 dias) cabem lado a lado sem rolagem horizontal, com ponto indicador de disponibilidade, horário em destaque, barra luminosa `00h–24h`, linha clicável `Outra opção`, grade compacta de 3 métricas simétricas com explicação ao toque e notas detalhadas discretas abaixo.
+  - **Culturas encapsuladas na tela Hoje:** o seletor horizontal de culturas agora vive dentro de um container vitral com a mesma largura dos demais cards.
+  - **Paridade visual completa no Mercado e CEASA-ES:** cards de commodities com sparkline + data curta (`23/12`), referências regionais (`MS · AgroDoc`, `ES`), botão `Ver saca` e barra verde `Saca 60 kg` no Trigo; CEASA-ES com busca dedicada, botão verde `Ver todos os preços (N)`, cards individuais com seletor de unidade por produto (`1 kg ⌄`, `cx 20 kg`...) e modais `(i)` detalhados.
+  - **Filtro inteligente por variedade na CEASA-ES:** selecionar uma variedade específica (ex.: `Banana da Terra`) agora filtra exclusivamente aquela variedade sem misturar com Prata, Nanica, Maçã ou Figo, mantendo `Tomate` agrupando todas as variedades frescas.
   - **Irrigação Nível 1 + Nível 2 (Balanço Hídrico FAO-56):** configuração opcional por talhão (sistema de irrigação, estágio fenológico com `Kc` real, textura do solo `TAW`/`RAW` e profundidade radicular), registro manual de regas (`mm`), barra de reserva FAO-56, 0/1/2 oportunidades operacionais alternativas e comparativo claro entre janela encerrada hoje, próxima opção hoje e amanhã cedo (`★ Amanhã · Melhor opção ›`).
   - **Pulverização (5 dias fixos + 3 estados):** estados explícitos (*Favorável nos critérios*, *Desfavorável* e *Indeterminado*), 1 janela contínua (`2h–4h`) por dia, `★ Melhor dia` excluindo Hoje quando encerrado, rótulo visual **`Condição da gota (ΔT)`** (Stull 2011 sem piso artificial `0,5 °C`), horas reais sem chuva da previsão, rajadas + direção do vento, alertas filtrados por geocode IBGE, triagem auxiliar de inversão térmica e aviso de bula.
   - **Simetria `2 × 2` acessível, correção `"Choveu?"` e Widgets unificados:** mini-cards em Grade `2 × 2` sem overflow até `textScaler 1.6×`, relatos de chuva isolados por fazenda e revogáveis, e Widgets Android 100% alinhados aos motores da tela Hoje.

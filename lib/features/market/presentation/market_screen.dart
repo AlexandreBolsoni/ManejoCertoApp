@@ -42,27 +42,26 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
   _MarketTab _tab = _MarketTab.all;
   String _selectedChartQuoteId = 'fx-usd';
   bool _wheatAsSaca = false;
-  CeasaUnitFactor _ceasaFactor = CeasaUnitFactor.kg1;
+  final Map<String, CeasaUnitFactor> _ceasaCardFactors = {};
+  bool _ceasaShowAll = false;
   bool _showAllCrops = false;
   String? _selectedUserCrop;
   String _marketQuery = '';
+  String _ceasaQuery = '';
   String? _lastPushedMarketKey;
   final _marketSearchCtrl = TextEditingController();
+  final _ceasaSearchCtrl = TextEditingController();
 
   final NumberFormat _brl2 = NumberFormat.currency(
     locale: 'pt_BR',
     symbol: r'R$',
     decimalDigits: 2,
   );
-  final NumberFormat _brl0 = NumberFormat.currency(
-    locale: 'pt_BR',
-    symbol: r'R$',
-    decimalDigits: 0,
-  );
 
   @override
   void dispose() {
     _marketSearchCtrl.dispose();
+    _ceasaSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -460,7 +459,10 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
                                                   )
                                               : null,
                                       formatBrl2: _brl2.format,
-                                      formatBrl0: _brl0.format,
+                                      onOpenInfo: () => _showCommodityInfoSheet(
+                                        context,
+                                        quote,
+                                      ),
                                       onSelectForChart: quote.series.length >= 2
                                           ? () => setState(
                                                 () => _selectedChartQuoteId =
@@ -497,7 +499,10 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
                                       selected: quote.id == selectedChart?.id,
                                       wheatAsSaca: false,
                                       formatBrl2: _brl2.format,
-                                      formatBrl0: _brl0.format,
+                                      onOpenInfo: () => _showCommodityInfoSheet(
+                                        context,
+                                        quote,
+                                      ),
                                       onSelectForChart: quote.series.length >= 2
                                           ? () => setState(
                                                 () => _selectedChartQuoteId =
@@ -542,6 +547,207 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
     );
   }
 
+  String _formatDateBr(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'hoje';
+    final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(trimmed);
+    if (iso != null) {
+      return '${iso.group(3)}/${iso.group(2)}/${iso.group(1)}';
+    }
+    return trimmed;
+  }
+
+  void _showCommodityInfoSheet(BuildContext context, MarketQuoteModel quote) {
+    final mc = context.mcColors;
+    final isWheat = quote.id == 'nat-trigo-ton';
+    final modalTitle = isWheat ? 'Trigo (Ref. Farelo/Ração)' : quote.name;
+    final unitDisplay = isWheat ? 'Tonelada (1.000 kg)' : quote.unit;
+    final sacaEq = isWheat && quote.rawValue > 0
+        ? _brl2.format(quote.rawValue / (1000.0 / 60.0))
+        : null;
+
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: mc.bgCardStrong,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: mc.borderSubtle),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        modalTitle,
+                        style: sheetCtx.mcText.titleLarge?.copyWith(
+                          color: mc.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    _CircleCloseButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  quote.plainMeaning,
+                  style: sheetCtx.mcText.bodyMedium?.copyWith(
+                    color: mc.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _ModalKeyValueRow(label: 'Unidade', value: unitDisplay),
+                _ModalKeyValueRow(label: 'Praça / Região', value: quote.region),
+                if (quote.quoteDate != null && quote.quoteDate!.isNotEmpty)
+                  _ModalKeyValueRow(label: 'Data base', value: quote.quoteDate!),
+                if ((quote.summaryDetail ?? quote.secondaryValueLabel) != null)
+                  _ModalKeyValueRow(
+                    label: 'Resumo',
+                    value: quote.summaryDetail ?? quote.secondaryValueLabel!,
+                  ),
+                if (sacaEq != null)
+                  _ModalKeyValueRow(
+                    label: 'Equivalente saca 60 kg',
+                    value: sacaEq,
+                  ),
+                if (quote.regionalRefLabel != null &&
+                    quote.regionalRefPrice != null)
+                  _ModalKeyValueRow(
+                    label: 'Referência regional',
+                    value: '${quote.regionalRefPrice} (${quote.regionalRefLabel})',
+                  ),
+                _ModalKeyValueRow(
+                  label: 'Fonte',
+                  value: quote.sourceLabel,
+                  isLast: true,
+                ),
+                if (quote.footnote != null && quote.footnote!.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: mc.bgCardSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: mc.borderSubtle),
+                    ),
+                    child: Text(
+                      quote.footnote!,
+                      style: sheetCtx.mcText.bodySmall?.copyWith(
+                        color: mc.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showCeasaInfoSheet(
+    BuildContext context,
+    CeasaLiveItem item,
+    CeasaEsSnapshot snapshot,
+  ) {
+    final mc = context.mcColors;
+    final dateBr = _formatDateBr(snapshot.quoteDate);
+    final marketName = snapshot.marketName.isNotEmpty
+        ? snapshot.marketName
+        : 'CEASA-ES UNID GRANDE VITORIA';
+
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: mc.bgCardStrong,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: mc.borderSubtle),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.name.toUpperCase(),
+                        style: sheetCtx.mcText.titleMedium?.copyWith(
+                          color: mc.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    _CircleCloseButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Cotação oficial registrada em $dateBr na $marketName.',
+                  style: sheetCtx.mcText.bodyMedium?.copyWith(
+                    color: mc.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _ModalKeyValueRow(label: 'Unidade oficial', value: item.unit),
+                _ModalKeyValueRow(
+                  label: 'Mínimo oficial',
+                  value: _brl2.format(item.min),
+                ),
+                _ModalKeyValueRow(
+                  label: 'Mais comum oficial',
+                  value: _brl2.format(item.mc),
+                ),
+                _ModalKeyValueRow(
+                  label: 'Máximo oficial',
+                  value: _brl2.format(item.max),
+                ),
+                _ModalKeyValueRow(
+                  label: 'Situação',
+                  value: item.situation.label,
+                ),
+                _ModalKeyValueRow(
+                  label: 'Boletim',
+                  value: '$dateBr · $marketName',
+                  isLast: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCeasaSection(
     BuildContext context,
     CeasaEsSnapshot? snapshot,
@@ -566,7 +772,7 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
             const SizedBox(height: AppSpacing.xs),
             Text(
               'O boletim diário (/data/ceasa-es-latest.json) será exibido '
-              'aqui com conversor de 1 kg até 1 tonelada assim que houver '
+              'aqui com conversor por produto (1 kg até 1 t) assim que houver '
               'conexão ou cache salvo.',
               style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
             ),
@@ -575,20 +781,34 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
       );
     }
 
-    final baseList = activeCropsFilter.isNotEmpty
+    final localQuery = InputSanitizer.normalizeSearchText(_ceasaQuery);
+    final effectiveQuery = localQuery.isNotEmpty ? localQuery : normalizedQuery;
+
+    final userMatchedItems = activeCropsFilter.isNotEmpty
         ? CropMarketMatcher.filterByCrops(snapshot.items, activeCropsFilter)
         : snapshot.items;
-    final filtered = normalizedQuery.isEmpty
+
+    final bool applyCropFilter =
+        activeCropsFilter.isNotEmpty && !_ceasaShowAll && localQuery.isEmpty;
+    final baseList = applyCropFilter ? userMatchedItems : snapshot.items;
+
+    final filtered = effectiveQuery.isEmpty
         ? baseList
         : baseList
             .where(
               (item) => InputSanitizer.normalizeSearchText(item.name)
-                  .contains(normalizedQuery),
+                  .contains(effectiveQuery),
             )
             .toList(growable: false);
-    final displayItems = filtered.take(60).toList(growable: false);
+
+    final bool hasMoreToExpand = !_ceasaShowAll &&
+        (applyCropFilter || filtered.length > 24);
+    final displayItems = _ceasaShowAll || effectiveQuery.isNotEmpty
+        ? filtered
+        : filtered.take(24).toList(growable: false);
 
     return AppCard(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -596,114 +816,95 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
             label: 'CEASA-ES · Grande Vitória',
             leading: const AppIcon(AppIconName.sprout, size: 16),
             trailing: AppStatusBadge(
-              label: '${filtered.length} itens',
-              tone: AppBadgeTone.brand,
+              label: _formatDateBr(snapshot.quoteDate),
+              tone: AppBadgeTone.neutral,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Boletim de ${snapshot.quoteDate.isNotEmpty ? snapshot.quoteDate : 'hoje'} '
-            '(mercod ${snapshot.marketCode}).',
-            style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
+          const SizedBox(height: 10),
+          // Campo de busca dedicado na CEASA-ES (paridade Web)
+          TextField(
+            controller: _ceasaSearchCtrl,
+            onChanged: (v) => setState(() => _ceasaQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Buscar produto na CEASA-ES...',
+              filled: true,
+              fillColor: mc.inputBg,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+              suffixIcon: _ceasaQuery.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Limpar busca CEASA',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => setState(() {
+                        _ceasaSearchCtrl.clear();
+                        _ceasaQuery = '';
+                      }),
+                    )
+                  : null,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: mc.borderSubtle),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: mc.borderSubtle),
+              ),
+            ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          // Conversor de unidade (doc v2.15.0 §3.4)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final factor in CeasaUnitFactor.values) ...[
-                  _TabChip(
-                    label: factor.label,
-                    selected: _ceasaFactor == factor,
-                    onTap: () => setState(() => _ceasaFactor = factor),
+          const SizedBox(height: 10),
+          // Botao verde largo "Ver todos os precos (N)" (paridade Web)
+          Material(
+            color: mc.brandPrimary,
+            borderRadius: AppRadii.pillBorder,
+            child: InkWell(
+              borderRadius: AppRadii.pillBorder,
+              onTap: () => setState(() {
+                if (hasMoreToExpand) {
+                  _ceasaShowAll = true;
+                } else {
+                  _ceasaShowAll = false;
+                  _ceasaSearchCtrl.clear();
+                  _ceasaQuery = '';
+                }
+              }),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  hasMoreToExpand
+                      ? 'Ver todos os preços (${snapshot.itemCount})'
+                      : (activeCropsFilter.isNotEmpty
+                          ? 'Mostrar minhas culturas (${userMatchedItems.length})'
+                          : 'Exibindo todos os preços (${filtered.length})'),
+                  style: context.mcText.labelLarge?.copyWith(
+                    color: mc.onBrand,
+                    fontWeight: FontWeight.w800,
                   ),
-                  const SizedBox(width: 6),
-                ],
-              ],
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 12),
           if (displayItems.isEmpty)
-            Text(
-              'Nenhum item encontrado para o filtro atual.',
-              style: context.mcText.bodySmall?.copyWith(color: mc.textMuted),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Nenhum produto encontrado na CEASA-ES para o filtro atual.',
+                style: context.mcText.bodySmall?.copyWith(color: mc.textMuted),
+              ),
             )
           else
             LayoutBuilder(
               builder: (context, constraints) {
-                final w = MediaQuery.sizeOf(context).width;
-                if (w > 1080) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: mc.bgCardSubtle,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              flex: 4,
-                              child: Text('PRODUTO', style: context.mcText.labelSmall),
-                            ),
-                            Expanded(
-                              flex: 1,
-                              child: Text('UNID.', style: context.mcText.labelSmall),
-                            ),
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                'MÍN.',
-                                textAlign: TextAlign.right,
-                                style: context.mcText.labelSmall,
-                              ),
-                            ),
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                'MAIS COMUM',
-                                textAlign: TextAlign.right,
-                                style: context.mcText.labelSmall,
-                              ),
-                            ),
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                'MÁX.',
-                                textAlign: TextAlign.right,
-                                style: context.mcText.labelSmall,
-                              ),
-                            ),
-                            SizedBox(
-                              width: 72,
-                              child: Text(
-                                'SIT.',
-                                textAlign: TextAlign.center,
-                                style: context.mcText.labelSmall,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (var i = 0; i < displayItems.length; i++) ...[
-                        _CeasaTableRow(
-                          item: displayItems[i],
-                          factor: _ceasaFactor,
-                          formatBrl: _brl2.format,
-                        ),
-                        if (i < displayItems.length - 1) const Divider(height: 1),
-                      ],
-                    ],
-                  );
-                }
-
-                if (w > 680) {
+                final useTwoCols = constraints.maxWidth > 660;
+                if (useTwoCols) {
                   final cardW = (constraints.maxWidth - 12) / 2;
                   return Wrap(
                     spacing: 12,
@@ -712,20 +913,18 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
                       for (final item in displayItems)
                         SizedBox(
                           width: cardW,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
+                          child: _CeasaProductCard(
+                            item: item,
+                            factor:
+                                _ceasaCardFactors[item.key] ?? CeasaUnitFactor.kg1,
+                            formatBrl: _brl2.format,
+                            onChangeFactor: (f) => setState(
+                              () => _ceasaCardFactors[item.key] = f,
                             ),
-                            decoration: BoxDecoration(
-                              color: mc.bgCardSubtle,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: mc.borderSubtle),
-                            ),
-                            child: _CeasaItemRow(
-                              item: item,
-                              factor: _ceasaFactor,
-                              formatBrl: _brl2.format,
+                            onOpenInfo: () => _showCeasaInfoSheet(
+                              context,
+                              item,
+                              snapshot,
                             ),
                           ),
                         ),
@@ -734,27 +933,29 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
                 }
 
                 return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < displayItems.length; i++) ...[
-                      _CeasaItemRow(
+                      if (i > 0) const SizedBox(height: 10),
+                      _CeasaProductCard(
                         item: displayItems[i],
-                        factor: _ceasaFactor,
+                        factor: _ceasaCardFactors[displayItems[i].key] ??
+                            CeasaUnitFactor.kg1,
                         formatBrl: _brl2.format,
+                        onChangeFactor: (f) => setState(
+                          () => _ceasaCardFactors[displayItems[i].key] = f,
+                        ),
+                        onOpenInfo: () => _showCeasaInfoSheet(
+                          context,
+                          displayItems[i],
+                          snapshot,
+                        ),
                       ),
-                      if (i < displayItems.length - 1) const Divider(height: 1),
                     ],
                   ],
                 );
               },
             ),
-          if (filtered.length > displayItems.length) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Exibindo ${displayItems.length} de ${filtered.length} itens. '
-              'Use a busca acima para refinar.',
-              style: context.mcText.labelSmall?.copyWith(color: mc.textMuted),
-            ),
-          ],
         ],
       ),
     );
@@ -942,13 +1143,137 @@ class _CurrencyCompactCard extends StatelessWidget {
   }
 }
 
+class _CircleInfoButton extends StatelessWidget {
+  const _CircleInfoButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Material(
+      color: mc.bgCardSubtle,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onPressed,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: mc.borderSubtle),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            Icons.info_outline_rounded,
+            size: 17,
+            color: mc.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CircleCloseButton extends StatelessWidget {
+  const _CircleCloseButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Material(
+      color: mc.bgCardSubtle,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onPressed,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: mc.borderSubtle),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            Icons.close_rounded,
+            size: 18,
+            color: mc.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModalKeyValueRow extends StatelessWidget {
+  const _ModalKeyValueRow({
+    required this.label,
+    required this.value,
+    this.isLast = false,
+  });
+
+  final String label;
+  final String value;
+  final bool isLast;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(
+        border: isLast
+            ? null
+            : Border(
+                bottom: BorderSide(
+                  color: mc.borderSubtle.withValues(alpha: 0.45),
+                ),
+              ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(
+            flex: 4,
+            child: Text(
+              label,
+              style: context.mcText.bodySmall?.copyWith(
+                color: mc.textSecondary,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 6,
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: context.mcText.bodySmall?.copyWith(
+                color: mc.textPrimary,
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CommodityCard extends StatelessWidget {
   const _CommodityCard({
     required this.quote,
     required this.selected,
     required this.wheatAsSaca,
     required this.formatBrl2,
-    required this.formatBrl0,
+    required this.onOpenInfo,
     this.onToggleWheatUnit,
     this.onSelectForChart,
   });
@@ -957,9 +1282,18 @@ class _CommodityCard extends StatelessWidget {
   final bool selected;
   final bool wheatAsSaca;
   final String Function(double) formatBrl2;
-  final String Function(double) formatBrl0;
+  final VoidCallback onOpenInfo;
   final VoidCallback? onToggleWheatUnit;
   final VoidCallback? onSelectForChart;
+
+  String _shortDateFallback() {
+    if (quote.series.isNotEmpty && quote.series.last.label.isNotEmpty) {
+      return quote.series.last.label;
+    }
+    final d = quote.quoteDate;
+    if (d != null && d.length >= 5) return d.substring(0, 5);
+    return '';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -967,13 +1301,17 @@ class _CommodityCard extends StatelessWidget {
     final isDown = quote.trend == 'down';
     final trendColor = isDown ? AppColors.statusDanger : mc.brandPrimary;
     final sparkValues = quote.series.map((p) => p.value).toList(growable: false);
-    final lastLabel = quote.series.isNotEmpty ? quote.series.last.label : '';
+    final lastLabel = _shortDateFallback();
 
     final isWheat = onToggleWheatUnit != null;
-    final displayPrice = (isWheat && wheatAsSaca)
+    final sacaPrice = quote.rawValue > 0
         ? formatBrl2(quote.rawValue / (1000.0 / 60.0))
-        : (isWheat ? formatBrl0(quote.rawValue) : quote.price);
+        : '--';
+    final displayPrice = (isWheat && wheatAsSaca) ? sacaPrice : quote.price;
     final displayUnit = (isWheat && wheatAsSaca) ? 'saca 60 kg' : quote.unit;
+
+    final hasRegionalRef = quote.regionalRefLabel != null &&
+        quote.regionalRefPrice != null;
 
     return AppCard(
       highlighted: selected,
@@ -986,26 +1324,45 @@ class _CommodityCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   quote.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: context.mcText.titleMedium?.copyWith(
                     color: mc.textPrimary,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              if (isWheat)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: _TabChip(
-                    label: wheatAsSaca ? 'Ver t' : 'Ver saca',
-                    selected: wheatAsSaca,
-                    onTap: onToggleWheatUnit!,
+              if (isWheat) ...[
+                Material(
+                  color: mc.brandPrimary.withValues(alpha: 0.14),
+                  borderRadius: AppRadii.pillBorder,
+                  child: InkWell(
+                    borderRadius: AppRadii.pillBorder,
+                    onTap: onToggleWheatUnit,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: AppRadii.pillBorder,
+                        border: Border.all(
+                          color: mc.brandPrimary.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Text(
+                        wheatAsSaca ? 'Ver t' : 'Ver saca',
+                        style: context.mcText.labelSmall?.copyWith(
+                          color: mc.brandPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              InfoPopoverButton(
-                title: quote.name,
-                body: '${quote.plainMeaning}\n\n${quote.secondaryValueLabel}',
-                sourceNote: quote.sourceLabel,
-              ),
+                const SizedBox(width: 8),
+              ],
+              _CircleInfoButton(onPressed: onOpenInfo),
             ],
           ),
           const SizedBox(height: 12),
@@ -1013,210 +1370,350 @@ class _CommodityCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      displayPrice,
-                      style: context.mcText.headlineMedium?.copyWith(
-                        color: mc.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    if (quote.rawValue > 0)
-                      Text(
-                        '/ $displayUnit',
-                        style: context.mcText.bodySmall?.copyWith(
-                          color: mc.textSecondary,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      spacing: 5,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          displayPrice,
+                          style: context.mcText.headlineMedium?.copyWith(
+                            fontSize: 25,
+                            color: mc.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
+                        if (quote.rawValue > 0)
+                          Text(
+                            '/ $displayUnit',
+                            style: context.mcText.bodySmall?.copyWith(
+                              color: mc.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    AppStatusBadge(
+                      label: quote.variationLabel,
+                      tone: !quote.isLiveApi
+                          ? AppBadgeTone.neutral
+                          : (isDown ? AppBadgeTone.danger : AppBadgeTone.brand),
+                    ),
                   ],
                 ),
               ),
-              if (sparkValues.length >= 2)
+              if (sparkValues.length >= 2) ...[
+                const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     MiniSparkline(values: sparkValues, color: trendColor),
-                    if (lastLabel.isNotEmpty)
+                    if (lastLabel.isNotEmpty) ...[
+                      const SizedBox(height: 4),
                       Text(
                         lastLabel,
                         style: context.mcText.labelSmall?.copyWith(
-                          color: mc.textMuted,
+                          color: mc.textSecondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
+                    ],
                   ],
                 ),
+              ],
             ],
           ),
-          const SizedBox(height: 10),
-          AppStatusBadge(
-            label: quote.variationLabel,
-            tone: !quote.isLiveApi
-                ? AppBadgeTone.neutral
-                : (isDown ? AppBadgeTone.danger : AppBadgeTone.brand),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CeasaItemRow extends StatelessWidget {
-  const _CeasaItemRow({
-    required this.item,
-    required this.factor,
-    required this.formatBrl,
-  });
-
-  final CeasaLiveItem item;
-  final CeasaUnitFactor factor;
-  final String Function(double) formatBrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final tone = switch (item.situation) {
-      CeasaSituation.mfi => AppBadgeTone.brand,
-      CeasaSituation.mfr => AppBadgeTone.danger,
-      _ => AppBadgeTone.neutral,
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.name,
-                  style: context.mcText.titleSmall,
+          if (isWheat && quote.rawValue > 0) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: mc.brandPrimary.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: mc.brandPrimary.withValues(alpha: 0.45),
                 ),
-                const SizedBox(height: 2),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      wheatAsSaca ? 'Tonelada' : 'Saca 60 kg',
+                      style: context.mcText.bodyMedium?.copyWith(
+                        color: mc.brandPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    wheatAsSaca ? quote.price : sacaPrice,
+                    style: context.mcText.titleSmall?.copyWith(
+                      color: mc.brandPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (hasRegionalRef) ...[
+            const SizedBox(height: 14),
+            Divider(
+              height: 1,
+              color: mc.borderSubtle.withValues(alpha: 0.55),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    quote.regionalRefLabel!,
+                    style: context.mcText.bodySmall?.copyWith(
+                      color: mc.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
                 Text(
-                  'Mín ${formatBrl(item.convertedMin(factor))} · '
-                  'Máx ${formatBrl(item.convertedMax(factor))} '
-                  '(${item.displayUnit(factor)})',
-                  style: context.mcText.bodySmall?.copyWith(
-                    color: mc.textMuted,
+                  quote.regionalRefPrice!,
+                  style: context.mcText.titleSmall?.copyWith(
+                    color: mc.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                formatBrl(item.convertedMc(factor)),
-                style: context.mcText.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              if (item.situation.code.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                AppStatusBadge(label: item.situation.code, tone: tone),
-              ],
-            ],
-          ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _CeasaTableRow extends StatelessWidget {
-  const _CeasaTableRow({
+class _CeasaProductCard extends StatelessWidget {
+  const _CeasaProductCard({
     required this.item,
     required this.factor,
     required this.formatBrl,
+    required this.onChangeFactor,
+    required this.onOpenInfo,
   });
 
   final CeasaLiveItem item;
   final CeasaUnitFactor factor;
   final String Function(double) formatBrl;
+  final ValueChanged<CeasaUnitFactor> onChangeFactor;
+  final VoidCallback onOpenInfo;
+
+  String _shortSituationLabel() => switch (item.situation) {
+        CeasaSituation.mfi => 'Firme',
+        CeasaSituation.mfr => 'Fraco',
+        CeasaSituation.me => 'Estável',
+        CeasaSituation.unknown => '',
+      };
+
+  String _slashUnit() {
+    if (!item.isPerKg) return item.unit.toLowerCase();
+    return factor == CeasaUnitFactor.kg1 ? 'kg' : factor.label;
+  }
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
-    final tone = switch (item.situation) {
-      CeasaSituation.mfi => AppBadgeTone.brand,
-      CeasaSituation.mfr => AppBadgeTone.danger,
-      _ => AppBadgeTone.neutral,
-    };
-    const tabular = [FontFeature.tabularFigures()];
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+    final sitLabel = _shortSituationLabel();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      child: Row(
+    final Color pillBg;
+    final Color pillFg;
+    switch (item.situation) {
+      case CeasaSituation.mfi:
+        pillBg = mc.brandSoftBg;
+        pillFg = mc.brandSoftText;
+      case CeasaSituation.mfr:
+        pillBg = mc.alertWarningBg;
+        pillFg = mc.alertWarningText;
+      case CeasaSituation.me:
+      case CeasaSituation.unknown:
+        pillBg = mc.bgCardSubtle;
+        pillFg = mc.textSecondary;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: glass?.cardSubtleBg ?? mc.bgCardSubtle,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: glass?.cardBorder ?? mc.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.textPrimary,
-                fontWeight: FontWeight.w600,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.name.toUpperCase(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.titleSmall?.copyWith(
+                    color: mc.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              _CircleInfoButton(onPressed: onOpenInfo),
+            ],
           ),
-          Expanded(
-            flex: 1,
-            child: Text(
-              item.displayUnit(factor),
-              style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              formatBrl(item.convertedMin(factor)),
-              textAlign: TextAlign.right,
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.textSecondary,
-                fontFeatures: tabular,
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 4,
+                  children: [
+                    Text(
+                      formatBrl(item.convertedMc(factor)),
+                      style: context.mcText.headlineSmall?.copyWith(
+                        fontSize: 23,
+                        color: mc.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      '/ ${_slashUnit()}',
+                      style: context.mcText.bodySmall?.copyWith(
+                        color: mc.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              if (sitLabel.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: AppRadii.pillBorder,
+                  ),
+                  child: Text(
+                    sitLabel,
+                    style: context.mcText.labelSmall?.copyWith(
+                      color: pillFg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              formatBrl(item.convertedMc(factor)),
-              textAlign: TextAlign.right,
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontFeatures: tabular,
+          const SizedBox(height: 12),
+          Divider(
+            height: 1,
+            color: mc.borderSubtle.withValues(alpha: 0.55),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Mín. ${formatBrl(item.convertedMin(factor))} · '
+                  'Máx. ${formatBrl(item.convertedMax(factor))}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.bodySmall?.copyWith(
+                    color: mc.textSecondary,
+                    fontSize: 12.5,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              formatBrl(item.convertedMax(factor)),
-              textAlign: TextAlign.right,
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.textSecondary,
-                fontFeatures: tabular,
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 72,
-            child: Center(
-              child: item.situation.code.isNotEmpty
-                  ? AppStatusBadge(label: item.situation.code, tone: tone)
-                  : const Text('—'),
-            ),
+              const SizedBox(width: 8),
+              if (item.isPerKg)
+                PopupMenuButton<CeasaUnitFactor>(
+                  tooltip: 'Selecionar unidade',
+                  initialValue: factor,
+                  onSelected: onChangeFactor,
+                  itemBuilder: (ctx) => [
+                    for (final f in CeasaUnitFactor.values)
+                      PopupMenuItem<CeasaUnitFactor>(
+                        value: f,
+                        child: Text(
+                          f.label,
+                          style: ctx.mcText.bodyMedium?.copyWith(
+                            fontWeight: f == factor
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 96,
+                      minHeight: 36,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: mc.inputBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: mc.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          factor.label,
+                          style: context.mcText.labelMedium?.copyWith(
+                            color: mc.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: mc.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: mc.bgCardSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: mc.borderSubtle),
+                  ),
+                  child: Text(
+                    item.unit,
+                    style: context.mcText.labelSmall?.copyWith(
+                      color: mc.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

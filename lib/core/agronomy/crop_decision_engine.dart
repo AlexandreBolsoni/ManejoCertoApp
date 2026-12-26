@@ -409,7 +409,7 @@ class CropDecisionEngine {
 
     // Estado global Indeterminado se nao houver serie horaria real ou cache > 12h
     if (quality == WeatherDataQualityState.insufficientData || realSlots.isEmpty) {
-      final emptyDays = List<EvaluatedSprayDay>.generate(5, (d) {
+      final emptyDays = List<EvaluatedSprayDay>.generate(7, (d) {
         final label = d == 0 ? 'Hoje' : _weekdaysPt[(todayWeekday + d) % 7];
         return EvaluatedSprayDay(
           dayOffset: d,
@@ -488,7 +488,7 @@ class CropDecisionEngine {
 
     final days = <EvaluatedSprayDay>[];
 
-    for (var dayOffset = 0; dayOffset < 5; dayOffset++) {
+    for (var dayOffset = 0; dayOffset < 7; dayOffset++) {
       final dayLabel =
           dayOffset == 0 ? 'Hoje' : _weekdaysPt[(todayWeekday + dayOffset) % 7];
 
@@ -900,7 +900,7 @@ class CropDecisionEngine {
 
     final bestHeadline = hasViable
         ? '${champion.dayLabel} · ${champion.bestWindowRange}'
-        : 'Sem dia favorável nos próximos 5 dias';
+        : 'Sem dia favorável nos próximos 7 dias';
 
     final statusLabel = nowEval.level == SpraySafetyLevel.ideal && todayDay.hasWindow
         ? 'Favorável agora · ${nowEval.score}/100'
@@ -997,7 +997,7 @@ class CropDecisionEngine {
     if (quality == WeatherDataQualityState.insufficientData || realSlots.isEmpty) {
       final hasLocalRain = effectiveRainKind != LocalRainConfirmationKind.none;
       final baseDemand = ((telemetry.et0Mm * crop.kcPeak) * 10).round() / 10;
-      final indDays = List<EvaluatedIrrigationDay>.generate(5, (d) {
+      final indDays = List<EvaluatedIrrigationDay>.generate(7, (d) {
         final label = d == 0 ? 'Hoje' : _weekdaysPt[(todayWeekday + d) % 7];
         return EvaluatedIrrigationDay(
           dayOffset: d,
@@ -1056,7 +1056,7 @@ class CropDecisionEngine {
 
     final irrigationDays = <EvaluatedIrrigationDay>[];
 
-    for (var dayOffset = 0; dayOffset < 5; dayOffset++) {
+    for (var dayOffset = 0; dayOffset < 7; dayOffset++) {
       final dayLabel =
           dayOffset == 0 ? 'Hoje' : _weekdaysPt[(todayWeekday + dayOffset) % 7];
       final daySlots = realSlots

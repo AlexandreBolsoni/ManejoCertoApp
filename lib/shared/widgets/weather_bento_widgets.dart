@@ -47,7 +47,7 @@ class IrrigationZoneTimeline extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: 18,
+          height: 20,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth;
@@ -55,34 +55,54 @@ class IrrigationZoneTimeline extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 children: [
                   Container(
-                    height: 8,
+                    height: 10,
                     decoration: BoxDecoration(
                       color: mc.bgCardSubtle,
                       borderRadius: AppRadii.pillBorder,
+                      border: Border.all(
+                        color: mc.borderSubtle.withValues(alpha: 0.7),
+                      ),
                     ),
                   ),
                   Positioned(
                     left: w * leftFrac,
-                    width: math.max(12, w * (rightFrac - leftFrac)),
+                    width: math.max(14, w * (rightFrac - leftFrac)),
                     child: Container(
-                      height: 8,
+                      height: 10,
                       decoration: BoxDecoration(
                         color: isPrimaryDimmed
-                            ? activeColor.withValues(alpha: 0.38)
+                            ? activeColor.withValues(alpha: 0.34)
                             : activeColor,
                         borderRadius: AppRadii.pillBorder,
+                        boxShadow: isPrimaryDimmed
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: activeColor.withValues(alpha: 0.36),
+                                  blurRadius: 8,
+                                  spreadRadius: 0.5,
+                                ),
+                              ],
                       ),
                     ),
                   ),
                   if (secLeftFrac != null && secRightFrac != null)
                     Positioned(
                       left: w * secLeftFrac,
-                      width: math.max(12, w * (secRightFrac - secLeftFrac)),
+                      width: math.max(14, w * (secRightFrac - secLeftFrac)),
                       child: Container(
-                        height: 8,
+                        height: 10,
                         decoration: BoxDecoration(
                           color: secondaryColor ?? mc.brandPrimary,
                           borderRadius: AppRadii.pillBorder,
+                          boxShadow: [
+                            BoxShadow(
+                              color: (secondaryColor ?? mc.brandPrimary)
+                                  .withValues(alpha: 0.32),
+                              blurRadius: 8,
+                              spreadRadius: 0.5,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -113,16 +133,17 @@ class IrrigationZoneTimeline extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 5),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final label in const ['0h', '6h', '12h', '18h', '24h'])
+            for (final label in const ['00h', '06h', '12h', '18h', '24h'])
               Text(
                 label,
                 style: context.mcText.labelSmall?.copyWith(
-                  fontSize: 10,
-                  color: mc.textMuted,
+                  fontSize: 11,
+                  color: mc.textSecondary,
+                  fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),

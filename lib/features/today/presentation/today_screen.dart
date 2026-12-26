@@ -329,42 +329,51 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       ),
                     ),
                   if (availableCrops.isNotEmpty) ...[
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          if (availableCrops.length > 1)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: _CropSelectCard(
-                                label: 'Todos',
-                                selected: showAllCropsMode,
-                                onTap: () => setState(() {
-                                  _selectedCrop = null;
-                                  _selectedIrrigationDayIdx = 0;
-                                  _selectedSprayDayIdx = 0;
-                                }),
+                    AppCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            if (availableCrops.length > 1)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: _CropSelectCard(
+                                  label: 'Todos',
+                                  selected: showAllCropsMode,
+                                  onTap: () => setState(() {
+                                    _selectedCrop = null;
+                                    _selectedIrrigationDayIdx = 0;
+                                    _selectedSprayDayIdx = 0;
+                                  }),
+                                ),
                               ),
-                            ),
-                          for (final crop in availableCrops)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: _CropSelectCard(
-                                label: crop,
-                                selected: showAllCropsMode ||
-                                    crop == effectiveSelectedCrop,
-                                isFocused: crop == effectiveSelectedCrop,
-                                onTap: () => setState(() {
-                                  _selectedCrop = crop;
-                                  _selectedIrrigationDayIdx = 0;
-                                  _selectedSprayDayIdx = 0;
-                                }),
+                            for (var i = 0; i < availableCrops.length; i++)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  right: i < availableCrops.length - 1 ? 6 : 0,
+                                ),
+                                child: _CropSelectCard(
+                                  label: availableCrops[i],
+                                  selected: showAllCropsMode ||
+                                      availableCrops[i] == effectiveSelectedCrop,
+                                  isFocused:
+                                      availableCrops[i] == effectiveSelectedCrop,
+                                  onTap: () => setState(() {
+                                    _selectedCrop = availableCrops[i];
+                                    _selectedIrrigationDayIdx = 0;
+                                    _selectedSprayDayIdx = 0;
+                                  }),
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.sm),
+                    const SizedBox(height: AppSpacing.md),
                   ],
                   // 1-2. Irrigacao (Geral ou cultura focada, com seletor 7 dias) + Pulverizacao 7 dias
                   if (advisory != null) ...[
@@ -559,6 +568,38 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   }
 }
 
+String _shortDayPillLabel(String raw) => raw.replaceAll('.', '').trim();
+
+Color _dotColorForIrrigationDay(
+  EvaluatedIrrigationDay day,
+  ManejoCertoThemeColors mc,
+) {
+  if (day.isIndeterminate ||
+      day.status == AdvisoryTemporalStatus.missed ||
+      day.status == AdvisoryTemporalStatus.unfavorable) {
+    return mc.textMuted.withValues(alpha: 0.45);
+  }
+  if (day.status == AdvisoryTemporalStatus.nextWindow) {
+    return mc.alertWarningText;
+  }
+  return mc.brandPrimary;
+}
+
+Color _dotColorForSprayDay(
+  EvaluatedSprayDay day,
+  ManejoCertoThemeColors mc,
+) {
+  if (day.decisionState == SprayDecisionState.indeterminate ||
+      day.isTodayWindowPassed ||
+      !day.hasWindow) {
+    return mc.textMuted.withValues(alpha: 0.45);
+  }
+  if (day.hasModelDivergence || day.score < 74) {
+    return mc.alertWarningText;
+  }
+  return mc.brandPrimary;
+}
+
 class _IrrigationBentoCard extends StatelessWidget {
   const _IrrigationBentoCard({
     required this.advisory,
@@ -578,17 +619,16 @@ class _IrrigationBentoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     final irr = advisory.irrigation;
-    final safeIdx = irr.days.isEmpty
+    final visibleDays = irr.days.take(7).toList(growable: false);
+    final safeIdx = visibleDays.isEmpty
         ? 0
-        : selectedIndex.clamp(0, irr.days.length - 1);
-    final selectedDay = irr.days.isNotEmpty ? irr.days[safeIdx] : null;
+        : selectedIndex.clamp(0, visibleDays.length - 1);
+    final selectedDay = visibleDays.isNotEmpty ? visibleDays[safeIdx] : null;
     final isTodaySelected = selectedDay == null || selectedDay.dayOffset == 0;
 
     final now = DateTime.now();
     final nowHour = now.hour + now.minute / 60.0;
     final activeStatus = selectedDay?.status ?? irr.status;
-    final activeStatusLabel = selectedDay?.statusLabel ?? irr.statusLabel;
-    final activeHeadline = selectedDay?.headline ?? irr.headline;
     final activeReason = selectedDay?.plainReason ?? irr.plainReason;
     final activeStart = selectedDay?.startHour ?? irr.bestStartHourToday;
     final activeEnd = selectedDay?.endHour ?? irr.bestEndHourToday;
@@ -601,16 +641,6 @@ class _IrrigationBentoCard extends StatelessWidget {
     final secondWin = dayWindows.length >= 2 ? dayWindows[1] : null;
     final isIndeterminate = selectedDay?.isIndeterminate ?? irr.isIndeterminate;
 
-    final tone = activeStatus == AdvisoryTemporalStatus.indeterminate
-        ? AppBadgeTone.info
-        : (activeStatus == AdvisoryTemporalStatus.unfavorable ||
-                activeStatus == AdvisoryTemporalStatus.missed
-            ? AppBadgeTone.warning
-            : (activeStatus == AdvisoryTemporalStatus.inProgress ||
-                    activeStatus == AdvisoryTemporalStatus.available
-                ? AppBadgeTone.brand
-                : AppBadgeTone.info));
-
     final rainMmVal = selectedDay?.rainMm ?? 0;
     final rainProbVal = selectedDay?.rainProbPct ?? 0;
     final windVal = selectedDay?.windKmh ?? 0;
@@ -618,164 +648,295 @@ class _IrrigationBentoCard extends StatelessWidget {
     final vpdVal = selectedDay?.vpdKpa ?? 0;
     final et0Val = selectedDay?.et0Mm ?? 0;
 
+    final hasOpenWindow = !isIndeterminate &&
+        activeStatus != AdvisoryTemporalStatus.missed &&
+        activeStatus != AdvisoryTemporalStatus.unfavorable &&
+        dayWindows.isNotEmpty;
+
+    final heroPrefix = _shortDayPillLabel(selectedDay?.dayLabel ?? 'Hoje')
+        .toUpperCase();
+    final String heroTimeText;
+    final Color heroColor;
+    if (isIndeterminate) {
+      heroTimeText = 'Indeterminado';
+      heroColor = mc.textSecondary;
+    } else if (activeStatus == AdvisoryTemporalStatus.missed) {
+      heroTimeText = 'Fora do horário';
+      heroColor = mc.alertWarningText;
+    } else if (activeStatus == AdvisoryTemporalStatus.unfavorable) {
+      heroTimeText = selectedDay?.statusLabel == 'Avaliar solo'
+          ? 'Avaliar solo'
+          : 'Sem janela';
+      heroColor = mc.alertWarningText;
+    } else {
+      heroTimeText = selectedDay?.bestWindowRange ?? irr.bestTimeToday;
+      heroColor = mc.brandPrimary;
+    }
+
+    // Linha concisa de "Outra opcao" clicavel (1 linha limpa abaixo do divisor)
+    String? altPrefix;
+    String? altHighlight;
+    VoidCallback? altOnTap;
+
+    if (isTodaySelected && selectedDay?.passedWindowRange != null) {
+      final passed = selectedDay!.passedWindowRange!;
+      final tomorrow = visibleDays.length > 1 ? visibleDays[1] : null;
+      final tomorrowBetter = tomorrow != null &&
+          tomorrow.windows.isNotEmpty &&
+          secondWin != null &&
+          tomorrow.windows.first.score >= secondWin.score + 4;
+      if (tomorrowBetter) {
+        altPrefix = 'Manhã passou ($passed) · Melhor: ';
+        altHighlight =
+            '${_shortDayPillLabel(tomorrow.dayLabel)} · ${tomorrow.windows.first.timeRange}';
+        altOnTap = () => onSelectDay(1);
+      } else if (activeStatus == AdvisoryTemporalStatus.missed &&
+          tomorrow != null &&
+          tomorrow.windows.isNotEmpty) {
+        altPrefix = 'Era $passed · Próximo: ';
+        altHighlight =
+            '${_shortDayPillLabel(tomorrow.dayLabel)} · ${tomorrow.windows.first.timeRange}';
+        altOnTap = () => onSelectDay(1);
+      } else if (secondWin != null) {
+        altPrefix = 'Melhor de hoje era $passed · ';
+        altHighlight = '2ª opção hoje: ${secondWin.timeRange}';
+      }
+    } else if (secondWin != null && hasOpenWindow) {
+      altPrefix = 'Outra opção hoje: ';
+      altHighlight = secondWin.timeRange;
+    } else {
+      final nextIdx = visibleDays.indexWhere(
+        (d) =>
+            d.dayOffset != (selectedDay?.dayOffset ?? 0) &&
+            !d.isIndeterminate &&
+            d.status != AdvisoryTemporalStatus.missed &&
+            d.status != AdvisoryTemporalStatus.unfavorable &&
+            d.windows.isNotEmpty,
+      );
+      if (nextIdx >= 0) {
+        final nextDay = visibleDays[nextIdx];
+        altPrefix = 'Outra opção: ';
+        altHighlight =
+            '${_shortDayPillLabel(nextDay.dayLabel)} · ${nextDay.bestWindowRange}';
+        altOnTap = () => onSelectDay(nextIdx);
+      }
+    }
+
+    final headerLabel = isGeneralMode
+        ? 'MELHOR HORÁRIO PARA IRRIGAÇÃO · 7 DIAS'
+        : 'IRRIGAÇÃO · ${advisory.crop.name.toUpperCase()} · 7 DIAS';
+
+    // Notas detalhadas ficam discretas ABAIXO dos 3 cards de metrica
+    final footerNotes = <String>[
+      ?activeOpAlert,
+      ?activeRainNotice,
+      if (!hasOpenWindow && activeReason.isNotEmpty) activeReason,
+    ];
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppCardTopline(
-            label: isGeneralMode
-                ? 'Irrigação · Geral'
-                : 'Irrigação · ${advisory.crop.name}',
-            leading: const AppIcon(AppIconName.drop, size: 16),
-            trailing: AppStatusBadge(label: activeStatusLabel, tone: tone),
-          ),
-          if (irr.days.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            // 5 dias fixos (Hoje + 4) com mesma largura e zero rolagem horizontal
-            Builder(
-              builder: (_) {
-                final visibleDays = irr.days.take(5).toList(growable: false);
-                final clampedIdx = safeIdx.clamp(0, visibleDays.length - 1);
-                return Row(
-                  children: [
-                    for (var i = 0; i < visibleDays.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 5),
-                      Expanded(
-                        child: _SprayDayPill(
-                          label: visibleDays[i].dayLabel,
-                          selected: i == clampedIdx,
-                          isBest: false,
-                          onTap: () => onSelectDay(i),
-                        ),
-                      ),
-                    ],
-                  ],
-                );
-              },
-            ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            activeHeadline,
-            style: context.mcText.headlineSmall?.copyWith(
-              color: mc.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            activeReason,
-            style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
-          ),
-          if (dayWindows.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final w in dayWindows)
-                  _WindowOptionPill(
-                    label: '${w.periodLabel} · ${w.timeRange}',
-                    statusLabel: w.statusLabel,
-                    isPassed: w.status == AdvisoryTemporalStatus.missed,
-                    isActive: w.status == AdvisoryTemporalStatus.inProgress,
+          Row(
+            children: [
+              AppIcon(
+                AppIconName.drop,
+                size: 16,
+                color: mc.brandPrimary,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  headerLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.labelSmall?.copyWith(
+                    color: mc.textSecondary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
                   ),
-                if (isTodaySelected &&
-                    selectedDay?.passedWindowRange != null &&
-                    irr.days.length > 1 &&
-                    irr.days[1].windows.isNotEmpty &&
-                    dayWindows.length >= 2 &&
-                    irr.days[1].windows.first.score >=
-                        dayWindows[1].score + 4)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => onSelectDay(1),
-                    child: _WindowOptionPill(
-                      label:
-                          '★ ${irr.days[1].dayLabel} · ${irr.days[1].windows.first.timeRange}',
-                      statusLabel: 'Melhor opção ›',
-                      isPassed: false,
-                      isActive: false,
+                ),
+              ),
+            ],
+          ),
+          if (visibleDays.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (var i = 0; i < visibleDays.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: _MinimalDayDotPill(
+                      label: _shortDayPillLabel(visibleDays[i].dayLabel),
+                      selected: i == safeIdx,
+                      dotColor: _dotColorForIrrigationDay(visibleDays[i], mc),
+                      onTap: () => onSelectDay(i),
                     ),
                   ),
+                ],
               ],
             ),
           ],
-          const SizedBox(height: 10),
-          if (!isIndeterminate)
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                heroPrefix,
+                style: context.mcText.titleSmall?.copyWith(
+                  color: mc.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  heroTimeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.headlineMedium?.copyWith(
+                    fontSize: hasOpenWindow ? 28 : 22,
+                    color: heroColor,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (!isIndeterminate) ...[
+            const SizedBox(height: 12),
             IrrigationZoneTimeline(
               startHour: firstWin?.startHour ?? activeStart,
               endHour: firstWin?.endHour ?? activeEnd,
               nowHour: isTodaySelected ? nowHour : null,
-              isPrimaryDimmed: firstWin?.status == AdvisoryTemporalStatus.missed,
+              isPrimaryDimmed: firstWin?.status == AdvisoryTemporalStatus.missed ||
+                  !hasOpenWindow,
               highlightColor: activeStatus == AdvisoryTemporalStatus.unfavorable
                   ? AppColors.statusOfflineDot
                   : mc.brandPrimary,
               secondaryStartHour: secondWin?.startHour,
               secondaryEndHour: secondWin?.endHour,
               secondaryColor: secondWin?.status == AdvisoryTemporalStatus.missed
-                  ? mc.brandPrimary.withValues(alpha: 0.38)
+                  ? mc.brandPrimary.withValues(alpha: 0.34)
                   : mc.brandPrimary,
             ),
-          if (activeOpAlert != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              activeOpAlert,
-              style: context.mcText.labelSmall?.copyWith(
-                color: mc.alertBannerText,
-                fontWeight: FontWeight.w700,
+          ],
+          if (altHighlight != null) ...[
+            const SizedBox(height: 12),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: mc.borderSubtle.withValues(alpha: 0.65),
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: altOnTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          text: altPrefix ?? '',
+                          style: context.mcText.bodyMedium?.copyWith(
+                            color: mc.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: altHighlight,
+                              style: context.mcText.bodyMedium?.copyWith(
+                                color: mc.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (altOnTap != null)
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: mc.textSecondary,
+                      ),
+                  ],
+                ),
               ),
             ),
           ],
-          if (activeRainNotice != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              activeRainNotice,
-              style: context.mcText.labelSmall?.copyWith(
-                color: mc.alertWarningText,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          // Grade 2x2 simetrica e acessivel focada no essencial para o pequeno produtor
-          _SymmetricalMetricGrid(
+          const SizedBox(height: 12),
+          _CompactThreeMetricRow(
             items: [
               _MetricCellData(
-                label: 'Demanda ref. (ETc)',
-                value:
-                    '${UnitConverter.formatRain(activeDemand, metricUnits: metricUnits)}/dia',
-                sublabel:
-                    selectedDay?.demandStageSummary ?? 'Kc ${irr.kcReferenceUsed.toStringAsFixed(2).replaceAll('.', ',')}',
+                label: 'Demanda',
+                value: UnitConverter.formatRain(
+                  activeDemand,
+                  metricUnits: metricUnits,
+                ),
                 infoTitle: 'Demanda hídrica de referência (ETc)',
                 infoBody:
-                    'Estimativa de água consumida pela cultura no dia com base no clima previsto (ET₀ × Kc de referência). Confira sempre a umidade do solo no local antes de irrigar.',
+                    'Estimativa de água consumida no dia (ET₀ ${_fmtCardNum(et0Val)} mm × Kc ${_fmtCardNum(irr.kcReferenceUsed)} · ${irr.primaryMethod}). Confira sempre a umidade do solo no local antes de irrigar.',
               ),
               _MetricCellData(
-                label: 'Chuva prevista',
+                label: 'Chuva',
                 value:
                     '${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} · $rainProbVal%',
-                sublabel: selectedDay?.rainRangeLabel,
+                infoTitle: 'Chuva prevista no dia',
+                infoBody: selectedDay?.rainRangeLabel != null
+                    ? 'Acúmulo mediano previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} ($rainProbVal% de chance; ${selectedDay!.rainRangeLabel}).'
+                    : 'Acúmulo previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} com $rainProbVal% de probabilidade.',
               ),
               _MetricCellData(
-                label: 'Vento na janela',
-                value: gustVal != null && gustVal > windVal + 2
-                    ? '${UnitConverter.formatWind(windVal, metricUnits: metricUnits)} · raj. ${gustVal.round()}'
-                    : UnitConverter.formatWind(windVal, metricUnits: metricUnits),
-                sublabel: 'Ref. 10m · ${irr.primaryMethod}',
-              ),
-              _MetricCellData(
-                label: 'Evaporação (VPD)',
-                value: '${vpdVal.toStringAsFixed(2).replaceAll('.', ',')} kPa',
-                sublabel: 'ET₀ ${et0Val.toStringAsFixed(1).replaceAll('.', ',')} mm',
+                label: 'Vento',
+                value: UnitConverter.formatWind(
+                  windVal,
+                  metricUnits: metricUnits,
+                ),
+                infoTitle: 'Vento e evaporação na janela',
+                infoBody:
+                    'Vento médio de ${UnitConverter.formatWind(windVal, metricUnits: metricUnits)}${gustVal != null && gustVal > windVal + 2 ? ' (rajadas até ${gustVal.round()} km/h)' : ''} a 10m e déficit de pressão de vapor (VPD) de ${vpdVal.toStringAsFixed(2).replaceAll('.', ',')} kPa.',
               ),
             ],
           ),
+          if (footerNotes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (var i = 0; i < footerNotes.length; i++) ...[
+              if (i > 0) const SizedBox(height: 4),
+              Text(
+                footerNotes[i],
+                style: context.mcText.bodySmall?.copyWith(
+                  fontSize: 11.5,
+                  color: activeOpAlert != null && i == 0
+                      ? mc.alertBannerText
+                      : (activeRainNotice != null && footerNotes[i] == activeRainNotice
+                          ? mc.alertWarningText
+                          : mc.textSecondary),
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
   }
 }
+
+String _fmtCardNum(double v) =>
+    v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
 
 class _SprayingBentoCard extends StatelessWidget {
   const _SprayingBentoCard({
@@ -790,219 +951,290 @@ class _SprayingBentoCard extends StatelessWidget {
   final bool metricUnits;
   final ValueChanged<int> onSelectDay;
 
-  static String _deltaTQualitativeLabel(double deltaT) {
-    if (deltaT > 10.0) return 'Seco · ${deltaT.toStringAsFixed(1).replaceAll('.', ',')}°';
-    if (deltaT < 2.0) return 'Orvalho · ${deltaT.toStringAsFixed(1).replaceAll('.', ',')}°';
-    if (deltaT > 8.0) return 'Atenção · ${deltaT.toStringAsFixed(1).replaceAll('.', ',')}°';
-    return 'Favorável · ${deltaT.toStringAsFixed(1).replaceAll('.', ',')}°';
-  }
-
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     final spray = advisory.spraying;
-    final safeIdx = spray.days.isEmpty
+    final visibleDays = spray.days.take(7).toList(growable: false);
+    final safeIdx = visibleDays.isEmpty
         ? 0
-        : selectedIndex.clamp(0, spray.days.length - 1);
-    final selectedDay = spray.days.isNotEmpty ? spray.days[safeIdx] : null;
+        : selectedIndex.clamp(0, visibleDays.length - 1);
+    final selectedDay = visibleDays.isNotEmpty ? visibleDays[safeIdx] : null;
     final deltaTValue = selectedDay?.deltaTStullC ?? spray.deltaTNowStullC;
     final dayState = selectedDay?.decisionState ?? spray.decisionState;
     final isIndeterminate = dayState == SprayDecisionState.indeterminate;
+    final hasOpenWindow = selectedDay != null &&
+        selectedDay.hasWindow &&
+        !isIndeterminate;
 
-    final badgeTone = switch (dayState) {
-      SprayDecisionState.favorableWithinCriteria => AppBadgeTone.brand,
-      SprayDecisionState.indeterminate => AppBadgeTone.info,
-      SprayDecisionState.unfavorable =>
-        selectedDay?.isTodayWindowPassed == true
-            ? AppBadgeTone.warning
-            : AppBadgeTone.danger,
-    };
-    final badgeLabel = selectedDay?.statusLabel ?? spray.statusLabel;
+    final heroPrefix = _shortDayPillLabel(selectedDay?.dayLabel ?? 'Hoje')
+        .toUpperCase();
+    final String heroTimeText;
+    final Color heroColor;
+    if (isIndeterminate) {
+      heroTimeText = 'Indeterminado';
+      heroColor = mc.textSecondary;
+    } else if (selectedDay?.isTodayWindowPassed == true) {
+      heroTimeText = 'Janela encerrada';
+      heroColor = mc.alertWarningText;
+    } else if (!hasOpenWindow) {
+      heroTimeText = 'Sem janela';
+      heroColor = mc.alertWarningText;
+    } else {
+      heroTimeText = selectedDay.bestWindowRange;
+      heroColor = mc.brandPrimary;
+    }
 
-    final showBestDayJump = spray.bestDayIndex >= 0 &&
-        spray.bestDayIndex < spray.days.length &&
-        spray.bestDayIndex != safeIdx;
+    // Linha concisa de "Outra opcao" clicavel (espelhando referencia visual)
+    String? altPrefix;
+    String? altHighlight;
+    VoidCallback? altOnTap;
+
+    int findAlternativeIdx() {
+      if (spray.bestDayIndex >= 0 &&
+          spray.bestDayIndex < visibleDays.length &&
+          spray.bestDayIndex != safeIdx) {
+        return spray.bestDayIndex;
+      }
+      for (var i = 0; i < visibleDays.length; i++) {
+        if (i == safeIdx) continue;
+        if (visibleDays[i].hasWindow &&
+            visibleDays[i].decisionState ==
+                SprayDecisionState.favorableWithinCriteria) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    final altIdx = findAlternativeIdx();
+    if (selectedDay?.isTodayWindowPassed == true &&
+        selectedDay?.passedWindowRange != null) {
+      if (altIdx >= 0) {
+        final altDay = visibleDays[altIdx];
+        altPrefix = 'Era ${selectedDay!.passedWindowRange} · Próximo: ';
+        altHighlight =
+            '${_shortDayPillLabel(altDay.dayLabel)} · ${altDay.bestWindowRange}';
+        altOnTap = () => onSelectDay(altIdx);
+      } else {
+        altPrefix = 'Melhor de hoje era ';
+        altHighlight = selectedDay!.passedWindowRange!;
+      }
+    } else if (altIdx >= 0) {
+      final altDay = visibleDays[altIdx];
+      altPrefix = 'Outra opção: ';
+      altHighlight =
+          '${_shortDayPillLabel(altDay.dayLabel)} · ${altDay.bestWindowRange}';
+      altOnTap = () => onSelectDay(altIdx);
+    }
 
     final windVal = selectedDay?.windKmh ?? 0;
     final gustVal = selectedDay?.windGustKmh;
     final cardinal = selectedDay?.windCardinal ?? '';
-    final windValueText = gustVal != null && gustVal > windVal + 1.5
-        ? '${windVal.round()} · raj. ${gustVal.round()} km/h${cardinal.isNotEmpty ? ' $cardinal' : ''}'
-        : '${UnitConverter.formatWind(windVal, metricUnits: metricUnits)}${cardinal.isNotEmpty ? ' · $cardinal' : ''}';
-
-    final rainFreeText = selectedDay?.rainFreeLabel.isNotEmpty == true
-        ? selectedDay!.rainFreeLabel
-        : (selectedDay?.actualRainFreeHours != null
-            ? '${selectedDay!.actualRainFreeHours}h livres'
-            : 'Sem dados');
-
+    final rainFreeHours = selectedDay?.actualRainFreeHours;
+    final rainFreeCompact = isIndeterminate
+        ? '--'
+        : (rainFreeHours == null
+            ? '--'
+            : (rainFreeHours >= 12 ? '12h+' : '${rainFreeHours}h'));
     final inv = selectedDay?.inversionScreening;
-    final tempHumLabel = inv?.possibleRisk == true
-        ? 'Possível inversão'
-        : 'Temperatura e umidade';
-    final tempHumValue = selectedDay != null && !isIndeterminate
-        ? '${UnitConverter.formatTemp(selectedDay.tempC, metricUnits: metricUnits)} · UR ${selectedDay.humidityPct}%'
-        : '--';
+
+    final footerDetail = (!hasOpenWindow &&
+            selectedDay != null &&
+            selectedDay.plainReason.isNotEmpty)
+        ? selectedDay.plainReason
+        : (inv?.possibleRisk == true ? inv!.summary : null);
 
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppCardTopline(
-            label: 'Pulverização · 5 dias',
-            leading: const AppIcon(AppIconName.sprout, size: 16),
-            trailing: AppStatusBadge(label: badgeLabel, tone: badgeTone),
-          ),
-          if (spray.bestDayIndex >= 0 && spray.bestDayLabel.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: showBestDayJump
-                  ? () => onSelectDay(spray.bestDayIndex)
-                  : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: mc.brandSoftBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: mc.borderHighlight),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.star_rounded, size: 15, color: mc.brandSoftText),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Melhor dia: ${spray.bestDayLabel} · ${spray.bestDayWindowRange} (${spray.bestWeekScore}/100)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.mcText.labelSmall?.copyWith(
-                          color: mc.brandSoftText,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                    if (showBestDayJump)
-                      Text(
-                        'Ver ›',
-                        style: context.mcText.labelSmall?.copyWith(
-                          color: mc.brandSoftText,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                  ],
+          Row(
+            children: [
+              AppIcon(
+                AppIconName.sprout,
+                size: 16,
+                color: mc.brandPrimary,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'MELHOR HORÁRIO PARA PULVERIZAÇÃO · 7 DIAS',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.labelSmall?.copyWith(
+                    color: mc.textSecondary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
                 ),
               ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          // 5 dias fixos (Hoje + 4) com mesma largura e zero rolagem horizontal
-          Builder(
-            builder: (_) {
-              final visibleDays = spray.days.take(5).toList(growable: false);
-              if (visibleDays.isEmpty) return const SizedBox.shrink();
-              final clampedIdx = safeIdx.clamp(0, visibleDays.length - 1);
-              return Row(
-                children: [
-                  for (var i = 0; i < visibleDays.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 5),
-                    Expanded(
-                      child: _SprayDayPill(
-                        label: visibleDays[i].isBest
-                            ? '${visibleDays[i].dayLabel} ★'
-                            : visibleDays[i].dayLabel,
-                        selected: i == clampedIdx,
-                        isBest: visibleDays[i].isBest,
-                        onTap: () => onSelectDay(i),
-                      ),
+            ],
+          ),
+          if (visibleDays.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                for (var i = 0; i < visibleDays.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: _MinimalDayDotPill(
+                      label: _shortDayPillLabel(visibleDays[i].dayLabel),
+                      selected: i == safeIdx,
+                      dotColor: _dotColorForSprayDay(visibleDays[i], mc),
+                      onTap: () => onSelectDay(i),
                     ),
-                  ],
+                  ),
                 ],
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          Text(
-            selectedDay != null && selectedDay.headline.isNotEmpty
-                ? selectedDay.headline
-                : (selectedDay != null
-                    ? '${selectedDay.dayLabel} · ${selectedDay.bestWindowRange}'
-                    : spray.bestWeekDayHeadline),
-            style: context.mcText.headlineSmall?.copyWith(
-              color: mc.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (selectedDay != null && selectedDay.plainReason.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              selectedDay.plainReason,
-              style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
+              ],
             ),
           ],
-          const SizedBox(height: 10),
-          if (selectedDay != null && !isIndeterminate)
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                heroPrefix,
+                style: context.mcText.titleSmall?.copyWith(
+                  color: mc.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  heroTimeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.mcText.headlineMedium?.copyWith(
+                    fontSize: hasOpenWindow ? 28 : 22,
+                    color: heroColor,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (selectedDay != null && !isIndeterminate) ...[
+            const SizedBox(height: 12),
             IrrigationZoneTimeline(
               startHour: selectedDay.startHour.toDouble(),
               endHour: selectedDay.endHour.toDouble(),
               nowHour: safeIdx == 0
                   ? DateTime.now().hour + DateTime.now().minute / 60.0
                   : null,
-              isPrimaryDimmed: selectedDay.isTodayWindowPassed,
+              isPrimaryDimmed:
+                  selectedDay.isTodayWindowPassed || !selectedDay.hasWindow,
               highlightColor: selectedDay.hasWindow
                   ? mc.brandPrimary
                   : AppColors.statusOfflineDot,
             ),
-          const SizedBox(height: 10),
-          // Grade 2x2 simetrica e acessivel (renomeacao visual do ΔT Stull + 4 variaveis)
-          _SymmetricalMetricGrid(
+          ],
+          if (altHighlight != null) ...[
+            const SizedBox(height: 12),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: mc.borderSubtle.withValues(alpha: 0.65),
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: altOnTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          text: altPrefix ?? '',
+                          style: context.mcText.bodyMedium?.copyWith(
+                            color: mc.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: altHighlight,
+                              style: context.mcText.bodyMedium?.copyWith(
+                                color: mc.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (altOnTap != null)
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: mc.textSecondary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          _CompactThreeMetricRow(
             items: [
               _MetricCellData(
-                label: 'Condição da gota (ΔT)',
+                label: 'Vento',
                 value: isIndeterminate
-                    ? 'Indeterminado'
-                    : _deltaTQualitativeLabel(deltaTValue),
-                sublabel: 'Ref. geral: 2–8 °C',
-                infoTitle: 'Condição da gota (Índice ΔT · Stull 2011)',
-                infoBody:
-                    'Indicador psicrométrico calculado pela temperatura e umidade relativa (T seco − T bulbo úmido, aproximação de Stull 2011). Estima se o ar favorece evaporação rápida (> 8–10 °C) ou excesso de umidade/orvalho (< 2 °C). Não mede o tamanho físico das gotas nem substitui o bico ou a bula do produto.',
-              ),
-              _MetricCellData(
-                label: 'Vento e rajadas',
-                value: isIndeterminate ? 'Indeterminado' : windValueText,
-                sublabel: 'Modelado a 10m',
+                    ? '--'
+                    : UnitConverter.formatWind(
+                        windVal,
+                        metricUnits: metricUnits,
+                      ),
                 infoTitle: 'Vento médio, rajadas e direção',
                 infoBody:
-                    'Velocidade e rajadas previstas a 10 metros de altura (normalmente um pouco acima do vento na altura da barra). Verifique a direção do vento no local para evitar deriva sobre áreas sensíveis.',
+                    'Velocidade prevista a 10 metros: ${UnitConverter.formatWind(windVal, metricUnits: metricUnits)}'
+                    '${gustVal != null && gustVal > windVal + 1.5 ? ' com rajadas de ${gustVal.round()} km/h' : ''}'
+                    '${cardinal.isNotEmpty ? ' (direção $cardinal)' : ''}. '
+                    'Verifique a direção do vento no local para evitar deriva sobre áreas sensíveis.',
               ),
               _MetricCellData(
-                label: 'Sem chuva prevista',
-                value: isIndeterminate ? 'Indeterminado' : rainFreeText,
-                sublabel: 'Confira a bula',
+                label: 'Evaporação (ΔT)',
+                value: isIndeterminate
+                    ? '--'
+                    : '${deltaTValue.toStringAsFixed(1).replaceAll('.', ',')} °C',
+                isWarning: !isIndeterminate &&
+                    (deltaTValue < 2.0 || deltaTValue > 8.0),
+                infoTitle: 'Evaporação da gota (Índice ΔT · Stull 2011)',
+                infoBody:
+                    'Mede a diferença entre a temperatura do ar e a temperatura de bulbo úmido (T − Tw). Faixa ideal: 2,0 a 8,0 °C. Acima de 8–10 °C o ar seca e evapora gotas finas rápido demais; abaixo de 2 °C há excesso de umidade/orvalho ou risco de inversão térmica.',
+              ),
+              _MetricCellData(
+                label: 'Sem chuva por',
+                value: rainFreeCompact,
                 infoTitle: 'Intervalo sem chuva pós-aplicação',
                 infoBody:
-                    'Horas consecutivas previstas sem chuva significativa a partir da janela selecionada. O tempo mínimo real (rainfastness) varia conforme o ingrediente ativo e a formulação — siga sempre a bula.',
-              ),
-              _MetricCellData(
-                label: tempHumLabel,
-                value: tempHumValue,
-                sublabel: inv?.possibleRisk == true
-                    ? 'Verifique no campo'
-                    : (selectedDay?.hasModelDivergence == true
-                        ? 'Modelos divergem'
-                        : 'Na janela'),
-                isWarning: inv?.possibleRisk == true ||
-                    selectedDay?.hasModelDivergence == true,
-                infoTitle: inv?.possibleRisk == true
-                    ? 'Triagem de possível inversão térmica'
-                    : 'Temperatura e umidade na janela',
-                infoBody: inv?.possibleRisk == true
-                    ? '${inv!.summary} Modelos globais (11–25 km) não confirmam micro-inversões em vales — observe poeira, fumaça ou orvalho antes de aplicar.'
-                    : 'Temperatura do ar e umidade relativa previstas para a janela de aplicação selecionada.',
+                    'Horas consecutivas previstas sem chuva significativa a partir da janela selecionada. O tempo mínimo real varia conforme o produto — siga sempre a bula.',
               ),
             ],
           ),
+          if (footerDetail != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              footerDetail,
+              style: context.mcText.bodySmall?.copyWith(
+                fontSize: 11.5,
+                color: mc.textSecondary,
+                height: 1.35,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             spray.bulaDisclaimer,
@@ -1018,57 +1250,10 @@ class _SprayingBentoCard extends StatelessWidget {
   }
 }
 
-class _WindowOptionPill extends StatelessWidget {
-  const _WindowOptionPill({
-    required this.label,
-    required this.statusLabel,
-    required this.isPassed,
-    required this.isActive,
-  });
-
-  final String label;
-  final String statusLabel;
-  final bool isPassed;
-  final bool isActive;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final bg = isActive
-        ? mc.brandPrimary
-        : (isPassed ? mc.bgCardSubtle : mc.brandSoftBg);
-    final fg = isActive
-        ? mc.onBrand
-        : (isPassed ? mc.textMuted : mc.brandSoftText);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isActive
-              ? mc.brandPrimary
-              : (isPassed ? mc.borderSubtle : mc.borderHighlight),
-        ),
-      ),
-      child: Text(
-        '$label · $statusLabel',
-        style: context.mcText.labelSmall?.copyWith(
-          color: fg,
-          fontWeight: FontWeight.w700,
-          decoration: isPassed ? TextDecoration.lineThrough : null,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
-}
-
 class _MetricCellData {
   const _MetricCellData({
     required this.label,
     required this.value,
-    this.sublabel,
     this.infoTitle,
     this.infoBody,
     this.isWarning = false,
@@ -1076,16 +1261,15 @@ class _MetricCellData {
 
   final String label;
   final String value;
-  final String? sublabel;
   final String? infoTitle;
   final String? infoBody;
   final bool isWarning;
 }
 
-/// Grade 2x2 simetrica ocupando 100% da largura, com fallback automatico para
-/// 1 coluna em telas muito estreitas + fonte ampliada (acessibilidade WCAG).
-class _SymmetricalMetricGrid extends StatelessWidget {
-  const _SymmetricalMetricGrid({required this.items});
+/// Linha simetrica de 3 mini-cards compactos (100% da largura, mesma altura)
+/// alinhada ao layout minimalista de referencia, com toque para explicacao.
+class _CompactThreeMetricRow extends StatelessWidget {
+  const _CompactThreeMetricRow({required this.items});
 
   final List<_MetricCellData> items;
 
@@ -1094,128 +1278,232 @@ class _SymmetricalMetricGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(1.0);
-        final useSingleCol = constraints.maxWidth < 250 ||
-            (constraints.maxWidth < 330 && scale >= 1.45);
-        if (useSingleCol) {
+        final stackVertical = constraints.maxWidth < 250 ||
+            (constraints.maxWidth < 340 && scale >= 1.5);
+        if (stackVertical) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < items.length; i++) ...[
                 if (i > 0) const SizedBox(height: 6),
-                _MetricCellTile(data: items[i]),
+                _CompactMetricTile(data: items[i]),
               ],
             ],
           );
         }
 
-        final rows = <Widget>[];
-        for (var i = 0; i < items.length; i += 2) {
-          final left = items[i];
-          final right = i + 1 < items.length ? items[i + 1] : null;
-          if (rows.isNotEmpty) rows.add(const SizedBox(height: 6));
-          rows.add(
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: _MetricCellTile(data: left)),
-                  if (right != null) ...[
-                    const SizedBox(width: 6),
-                    Expanded(child: _MetricCellTile(data: right)),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: rows,
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: _CompactMetricTile(data: items[i])),
+              ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _MetricCellTile extends StatelessWidget {
-  const _MetricCellTile({required this.data});
+class _CompactMetricTile extends StatelessWidget {
+  const _CompactMetricTile({required this.data});
 
   final _MetricCellData data;
+
+  void _openInfo(BuildContext context) {
+    if (data.infoTitle == null || data.infoBody == null) return;
+    final mc = context.mcColors;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: mc.bgCardStrong,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: mc.borderSubtle),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      data.infoTitle!,
+                      style: sheetCtx.mcText.titleMedium?.copyWith(
+                        color: mc.textPrimary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fechar',
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                    icon: Icon(Icons.close_rounded, color: mc.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                data.infoBody!,
+                style: sheetCtx.mcText.bodyMedium?.copyWith(
+                  color: mc.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
     final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: data.isWarning
-            ? mc.alertWarningBg
-            : (glass?.cardSubtleBg ?? mc.bgCardSubtle),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: data.isWarning
-              ? mc.alertWarningBorder
-              : (glass?.cardBorder ?? mc.borderSubtle),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
+    final hasInfo = data.infoTitle != null && data.infoBody != null;
+
+    return Material(
+      color: data.isWarning
+          ? mc.alertWarningBg
+          : (glass?.cardSubtleBg ?? mc.bgCardSubtle),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: hasInfo ? () => _openInfo(context) : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: data.isWarning
+                  ? mc.alertWarningBorder
+                  : (glass?.cardBorder ?? mc.borderSubtle),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
+              Text(
+                data.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.mcText.labelSmall?.copyWith(
+                  fontSize: 11,
+                  color: data.isWarning ? mc.alertWarningText : mc.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 5),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
                 child: Text(
-                  data.label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.mcText.labelSmall?.copyWith(
-                    fontSize: 10.5,
-                    color: data.isWarning ? mc.alertWarningText : mc.textSecondary,
-                    fontWeight: FontWeight.w600,
+                  data.value,
+                  maxLines: 1,
+                  style: context.mcText.titleSmall?.copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: mc.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
-              if (data.infoTitle != null && data.infoBody != null) ...[
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: FittedBox(
-                    child: InfoPopoverButton(
-                      title: data.infoTitle!,
-                      body: data.infoBody!,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pilula vertical compacta de dia (7 dias fixos sem scroll horizontal) com
+/// rotulo curto em cima e indicador colorido de disponibilidade embaixo.
+class _MinimalDayDotPill extends StatelessWidget {
+  const _MinimalDayDotPill({
+    required this.label,
+    required this.selected,
+    required this.dotColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color dotColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    final glass = SolarAtmosphereScope.maybeOf(context)?.palette;
+    final bg = selected
+        ? mc.brandPrimary.withValues(alpha: 0.14)
+        : (glass?.cardSubtleBg ?? mc.bgCardSubtle);
+    final border = selected
+        ? mc.brandPrimary
+        : (glass?.cardBorder ?? mc.borderSubtle);
+    final fg = selected ? mc.brandPrimary : mc.textPrimary;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 54),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: border,
+                width: selected ? 1.5 : 1.0,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: context.mcText.labelSmall?.copyWith(
+                      fontSize: 12,
+                      color: fg,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
+                const SizedBox(height: 7),
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
               ],
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            data.value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: context.mcText.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: mc.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          if (data.sublabel != null && data.sublabel!.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              data.sublabel!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.mcText.labelSmall?.copyWith(
-                fontSize: 10,
-                color: data.isWarning ? mc.alertWarningText : mc.textMuted,
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -2771,61 +3059,4 @@ class _CropSelectCard extends StatelessWidget {
   }
 }
 
-class _SprayDayPill extends StatelessWidget {
-  const _SprayDayPill({
-    required this.label,
-    required this.selected,
-    required this.isBest,
-    required this.onTap,
-  });
 
-  final String label;
-  final bool selected;
-  final bool isBest;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final bg = selected
-        ? mc.brandPrimary
-        : (isBest ? mc.brandSoftBg : mc.bgCardSubtle);
-    final fg = selected
-        ? mc.onBrand
-        : (isBest ? mc.brandSoftText : mc.textPrimary);
-    final border = selected
-        ? mc.brandPrimary
-        : (isBest ? mc.borderHighlight : mc.borderSubtle);
-
-    return Material(
-      color: bg,
-      borderRadius: AppRadii.pillBorder,
-      child: InkWell(
-        borderRadius: AppRadii.pillBorder,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 38),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.pillBorder,
-            border: Border.all(color: border),
-          ),
-          alignment: Alignment.center,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: context.mcText.labelSmall?.copyWith(
-                color: fg,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

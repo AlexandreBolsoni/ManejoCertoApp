@@ -140,7 +140,9 @@ class RawCommoditySeries {
         if (item is! Map<String, dynamic>) continue;
         final hVal = InputSanitizer.parseDouble(item['value'] ?? item['price']);
         if (hVal == null || hVal <= 0) continue;
-        final rawDate = (item['date'] ?? item['label'] ?? '').toString();
+        final rawDate =
+            (item['quoteDate'] ?? item['date'] ?? item['label'] ?? '')
+                .toString();
         final label = _compactBrDate(rawDate);
         history.add(
           MarketChartPoint(
@@ -223,6 +225,11 @@ class LiveMarketCachePayload {
     this.liveSojaPerSaca,
     this.liveMilhoPerSaca,
     this.liveBoiGordoArroba,
+    this.liveBoiMsValue,
+    this.liveMilhoEsValue,
+    this.liveMilhoEsDate,
+    this.liveSojaEsValue,
+    this.liveSojaEsDate,
     this.cepeaArabica,
     this.cepeaRobusta,
     this.cepeaSojaParanagua,
@@ -251,6 +258,11 @@ class LiveMarketCachePayload {
       liveMilhoPerSaca: InputSanitizer.parseDouble(json['liveMilhoPerSaca']),
       liveBoiGordoArroba:
           InputSanitizer.parseDouble(json['liveBoiGordoArroba']),
+      liveBoiMsValue: InputSanitizer.parseDouble(json['liveBoiMsValue']),
+      liveMilhoEsValue: InputSanitizer.parseDouble(json['liveMilhoEsValue']),
+      liveMilhoEsDate: json['liveMilhoEsDate']?.toString(),
+      liveSojaEsValue: InputSanitizer.parseDouble(json['liveSojaEsValue']),
+      liveSojaEsDate: json['liveSojaEsDate']?.toString(),
       cepeaArabica: parseSeries(json['cepeaArabica']),
       cepeaRobusta: parseSeries(json['cepeaRobusta']),
       cepeaSojaParanagua: parseSeries(json['cepeaSojaParanagua']),
@@ -270,6 +282,11 @@ class LiveMarketCachePayload {
   final double? liveSojaPerSaca;
   final double? liveMilhoPerSaca;
   final double? liveBoiGordoArroba;
+  final double? liveBoiMsValue;
+  final double? liveMilhoEsValue;
+  final String? liveMilhoEsDate;
+  final double? liveSojaEsValue;
+  final String? liveSojaEsDate;
   final RawCommoditySeries? cepeaArabica;
   final RawCommoditySeries? cepeaRobusta;
   final RawCommoditySeries? cepeaSojaParanagua;
@@ -297,6 +314,11 @@ class LiveMarketCachePayload {
         'liveSojaPerSaca': liveSojaPerSaca,
         'liveMilhoPerSaca': liveMilhoPerSaca,
         'liveBoiGordoArroba': liveBoiGordoArroba,
+        if (liveBoiMsValue != null) 'liveBoiMsValue': liveBoiMsValue,
+        if (liveMilhoEsValue != null) 'liveMilhoEsValue': liveMilhoEsValue,
+        if (liveMilhoEsDate != null) 'liveMilhoEsDate': liveMilhoEsDate,
+        if (liveSojaEsValue != null) 'liveSojaEsValue': liveSojaEsValue,
+        if (liveSojaEsDate != null) 'liveSojaEsDate': liveSojaEsDate,
         if (cepeaArabica != null) 'cepeaArabica': cepeaArabica!.toJson(),
         if (cepeaRobusta != null) 'cepeaRobusta': cepeaRobusta!.toJson(),
         if (cepeaSojaParanagua != null)
@@ -330,6 +352,12 @@ class MarketQuoteModel {
     required this.series,
     this.secondaryValueLabel,
     this.isUsdSeries = false,
+    this.quoteDate,
+    this.monthlyPctLabel,
+    this.regionalRefLabel,
+    this.regionalRefPrice,
+    this.summaryDetail,
+    this.footnote,
   });
 
   final String id;
@@ -348,6 +376,12 @@ class MarketQuoteModel {
   final bool isLiveApi;
   final List<MarketChartPoint> series;
   final bool isUsdSeries;
+  final String? quoteDate;
+  final String? monthlyPctLabel;
+  final String? regionalRefLabel;
+  final String? regionalRefPrice;
+  final String? summaryDetail;
+  final String? footnote;
 }
 
 @immutable

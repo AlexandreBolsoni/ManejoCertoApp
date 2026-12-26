@@ -21,11 +21,6 @@ class MarketRemoteDataSource {
     symbol: r'R$',
     decimalDigits: 2,
   );
-  final NumberFormat _brl0 = NumberFormat.currency(
-    locale: 'pt_BR',
-    symbol: r'R$',
-    decimalDigits: 0,
-  );
 
   Future<Result<LiveMarketCachePayload>> fetchMarketPayload({
     LiveMarketCachePayload? previous,
@@ -125,16 +120,32 @@ class MarketRemoteDataSource {
         );
     final cepeaTrigo = RawCommoditySeries.tryFromApiJson(
           grainsMap?['trigoParana'],
-          defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
-          formatValue: _brl0.format,
+          defaultSource: 'CEPEA/ESALQ · proxy de insumo',
+          formatValue: _brlFormat.format,
           minValidValue: 50,
         ) ??
         RawCommoditySeries.tryFromApiJson(
           grainsFallback?['trigo'],
           defaultSource: 'Painel Commodities',
-          formatValue: _brl0.format,
+          formatValue: _brlFormat.format,
           minValidValue: 50,
         );
+
+    final milhoFallbackMap = grainsFallback?['milho'] is Map<String, dynamic>
+        ? grainsFallback!['milho'] as Map<String, dynamic>
+        : null;
+    final sojaFallbackMap = grainsFallback?['soja'] is Map<String, dynamic>
+        ? grainsFallback!['soja'] as Map<String, dynamic>
+        : null;
+    final liveMilhoEsValue = InputSanitizer.parseDouble(milhoFallbackMap?['esValue']);
+    final liveMilhoEsDate = milhoFallbackMap?['weekDate']?.toString();
+    final liveSojaEsValue = InputSanitizer.parseDouble(sojaFallbackMap?['esValue']);
+    final liveSojaEsDate = sojaFallbackMap?['weekDate']?.toString();
+
+    final msMap = livestockMap?['matoGrossoDoSul'] is Map<String, dynamic>
+        ? livestockMap!['matoGrossoDoSul'] as Map<String, dynamic>
+        : null;
+    final liveBoiMsValue = InputSanitizer.parseDouble(msMap?['value']);
 
     final livestockFallback =
         livestockMap?['painelFallback'] is Map<String, dynamic>
@@ -190,6 +201,11 @@ class MarketRemoteDataSource {
         liveSojaPerSaca: cepeaSoja?.value ?? previous?.liveSojaPerSaca,
         liveMilhoPerSaca: cepeaMilho?.value ?? previous?.liveMilhoPerSaca,
         liveBoiGordoArroba: cepeaBoi?.value ?? previous?.liveBoiGordoArroba,
+        liveBoiMsValue: liveBoiMsValue ?? previous?.liveBoiMsValue,
+        liveMilhoEsValue: liveMilhoEsValue ?? previous?.liveMilhoEsValue,
+        liveMilhoEsDate: liveMilhoEsDate ?? previous?.liveMilhoEsDate,
+        liveSojaEsValue: liveSojaEsValue ?? previous?.liveSojaEsValue,
+        liveSojaEsDate: liveSojaEsDate ?? previous?.liveSojaEsDate,
         cepeaArabica: cepeaArabica ?? previous?.cepeaArabica,
         cepeaRobusta: cepeaRobusta ?? previous?.cepeaRobusta,
         cepeaSojaParanagua: cepeaSoja ?? previous?.cepeaSojaParanagua,

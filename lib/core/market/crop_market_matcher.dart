@@ -68,11 +68,40 @@ class CropMarketMatcher {
 
     if (normCrop.contains('mandioca') || normCrop.contains('aipim')) {
       if (normItem.contains('far ') ||
+          normItem.contains('far.') ||
+          normItem.contains('far de') ||
+          normItem.contains('farde') ||
           normItem.contains('farinha') ||
           normItem.contains('polvilho') ||
           normItem.contains('tapioca')) {
         return false;
       }
+    }
+
+    // Variedades especificas de Banana (ex.: "Banana da Terra" nao deve trazer Prata/Nanica/Maca/Figo)
+    if (normCrop.contains('banana')) {
+      if (!RegExp(r'\bbanana\b').hasMatch(normItem)) return false;
+      if (normCrop.contains('terra')) {
+        return RegExp(r'\bterra\b').hasMatch(normItem);
+      }
+      if (normCrop.contains('prata')) {
+        return RegExp(r'\bprata\b').hasMatch(normItem);
+      }
+      if (normCrop.contains('nanica') ||
+          normCrop.contains('caturra') ||
+          normCrop.contains('cavendish')) {
+        return RegExp(r'\bnanica\b').hasMatch(normItem);
+      }
+      if (normCrop.contains('maca')) {
+        return RegExp(r'\bmaca\b').hasMatch(normItem);
+      }
+      if (normCrop.contains('ouro')) {
+        return RegExp(r'\bouro\b').hasMatch(normItem);
+      }
+      if (normCrop.contains('figo')) {
+        return RegExp(r'\bfigo\b').hasMatch(normItem);
+      }
+      return true;
     }
 
     if (normCrop.contains('tomate')) {
@@ -81,6 +110,15 @@ class CropMarketMatcher {
           normItem.contains('molho')) {
         return false;
       }
+      if (!RegExp(r'\btomate\b').hasMatch(normItem)) return false;
+      if (normCrop.contains('cereja')) {
+        return normItem.contains('cereja');
+      }
+      if (normCrop.contains('italiano')) {
+        return normItem.contains('italiano');
+      }
+      // Generico "Tomate" agrupa todas as variedades frescas (Longa Vida, Cereja, Italiano)
+      return true;
     }
 
     if (normCrop.contains('batata')) {

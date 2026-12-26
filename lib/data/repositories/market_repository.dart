@@ -192,6 +192,28 @@ class MarketRepository {
       ),
     ];
 
+    String? fmtDateBr(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return null;
+      final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+      if (iso != null) {
+        return '${iso.group(3)}/${iso.group(2)}/${iso.group(1)}';
+      }
+      return raw.trim();
+    }
+
+    String? fmtDateShort(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return null;
+      final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+      if (iso != null) {
+        return '${iso.group(3)}/${iso.group(2)}';
+      }
+      final br = RegExp(r'^(\d{2})/(\d{2})').firstMatch(raw.trim());
+      if (br != null) {
+        return '${br.group(1)}/${br.group(2)}';
+      }
+      return raw.trim();
+    }
+
     // Zero frozen commodity prices masquerading as live (v2.15.0 §4):
     // When live API data is absent, show explicit "Sem cotação atual" and isLiveApi: false.
     MarketQuoteModel buildLiveOrEmpty({
@@ -205,6 +227,11 @@ class MarketRepository {
       String defaultSource = 'CEPEA/ESALQ (CC BY-NC 4.0)',
       bool formatWhole = false,
       double? Function(double value)? secondaryTonFactor,
+      String? regionalRefLabel,
+      String? regionalRefPrice,
+      String? footnote,
+      String? Function(double value, String? dateBr, String? monthPct)?
+          summaryBuilder,
     }) {
       final fmt = formatWhole ? _brl0.format : _brl2.format;
       final val = liveSeries?.value ?? legacyScalar;
@@ -224,6 +251,7 @@ class MarketRepository {
           sourceLabel: defaultSource,
           isLiveApi: false,
           series: const [],
+          footnote: footnote,
         );
       }
 
@@ -232,6 +260,16 @@ class MarketRepository {
           : (secondaryTonFactor != null && secondaryTonFactor(val) != null
               ? '≈ ${_brl0.format(secondaryTonFactor(val)!)} / t'
               : '≈ ${fmtUsd(val / usdBid)}');
+      final dateBr = fmtDateBr(liveSeries?.quoteDate);
+      final monthPct = liveSeries?.monthlyPctChange != null
+          ? fmtPct(liveSeries!.monthlyPctChange)
+          : null;
+      final summary = summaryBuilder?.call(val, dateBr, monthPct) ??
+          [
+            if (dateBr != null) 'Data: $dateBr',
+            if (monthPct != null) 'Mês: $monthPct',
+            usdNote,
+          ].join(' · ');
 
       return MarketQuoteModel(
         id: id,
@@ -245,14 +283,23 @@ class MarketRepository {
         secondaryValueLabel: usdNote,
         variationLabel: liveSeries?.dailyPctChange != null
             ? fmtPct(liveSeries!.dailyPctChange)
-            : (liveSeries?.quoteDate != null ? liveSeries!.quoteDate! : 'Atualizado'),
+            : (dateBr ?? 'Atualizado'),
         trend: trendFromPct(liveSeries?.dailyPctChange),
         plainMeaning: meaning,
         sourceLabel: liveSeries?.sourceLabel ?? defaultSource,
         isLiveApi: true,
         series: liveSeries?.history ?? const [],
+        quoteDate: dateBr,
+        monthlyPctLabel: monthPct,
+        regionalRefLabel: regionalRefLabel,
+        regionalRefPrice: regionalRefPrice,
+        summaryDetail: summary,
+        footnote: footnote,
       );
     }
+
+    final milhoEsDateShort = fmtDateShort(payload?.liveMilhoEsDate);
+    final sojaEsDateShort = fmtDateShort(payload?.liveSojaEsDate);
 
     final national = [
       buildLiveOrEmpty(
@@ -274,40 +321,76 @@ class MarketRepository {
       buildLiveOrEmpty(
         id: 'nat-boi-gordo',
         name: 'Boi Gordo',
-        region: 'São Paulo / MS',
-        unit: 'arroba',
+        region: 'São Paulo (SP) · Ref. MS',
+        unit: 'arroba 15 kg',
         meaning: 'Indicador de boi gordo à vista (CEPEA/ESALQ / AgroDoc AI).',
         liveSeries: payload?.cepeaBoiSpot,
         legacyScalar: payload?.liveBoiGordoArroba,
+        regionalRefLabel:
+            payload?.liveBoiMsValue != null && payload!.liveBoiMsValue! > 0
+                ? 'MS · AgroDoc'
+                : null,
+        regionalRefPrice:
+            payload?.liveBoiMsValue != null && payload!.liveBoiMsValue! > 0
+                ? _brl2.format(payload.liveBoiMsValue!)
+                : null,
       ),
       buildLiveOrEmpty(
         id: 'nat-soja-saca',
         name: 'Soja em Grão',
-        region: 'Paranaguá / Paraná',
+        region: 'Paranaguá (PR)',
         unit: 'saca 60 kg',
         meaning: 'Preço médio pago pela saca de 60 kg no mercado físico.',
         liveSeries: payload?.cepeaSojaParanagua,
         legacyScalar: payload?.liveSojaPerSaca,
         secondaryTonFactor: (v) => v * _kgPerTonOverSaca,
+        regionalRefLabel:
+            payload?.liveSojaEsValue != null && payload!.liveSojaEsValue! > 0
+                ? (sojaEsDateShort != null ? 'ES ($sojaEsDateShort)' : 'ES')
+                : null,
+        regionalRefPrice:
+            payload?.liveSojaEsValue != null && payload!.liveSojaEsValue! > 0
+                ? _brl2.format(payload.liveSojaEsValue!)
+                : null,
       ),
       buildLiveOrEmpty(
         id: 'nat-milho-saca',
         name: 'Milho Seco',
-        region: 'Campinas / Brasil',
+        region: 'Campinas (SP) · Ref. ES',
         unit: 'saca 60 kg',
         meaning: 'Referência de grão e custo de ração na propriedade.',
         liveSeries: payload?.cepeaMilhoCampinas,
         legacyScalar: payload?.liveMilhoPerSaca,
         secondaryTonFactor: (v) => v * _kgPerTonOverSaca,
+        regionalRefLabel:
+            payload?.liveMilhoEsValue != null && payload!.liveMilhoEsValue! > 0
+                ? (milhoEsDateShort != null ? 'ES ($milhoEsDateShort)' : 'ES')
+                : null,
+        regionalRefPrice:
+            payload?.liveMilhoEsValue != null && payload!.liveMilhoEsValue! > 0
+                ? _brl2.format(payload.liveMilhoEsValue!)
+                : null,
       ),
       buildLiveOrEmpty(
         id: 'nat-trigo-ton',
-        name: 'Trigo (Paraná)',
-        region: 'Paraná',
-        unit: 't (1.000 kg)',
-        meaning: 'Indicador em tonelada com conversão rápida para saca 60 kg.',
+        name: 'Trigo (Ref. Ração)',
+        region: 'Paraná (PR)',
+        unit: 'tonelada',
+        meaning:
+            'Estimativa indireta para custo de farelo de trigo e ração animal (aves, bovinos e equinos) — não existe API diária oficial de ração pronta.',
         liveSeries: payload?.cepeaTrigoParana,
-        formatWhole: true,
+        defaultSource: 'CEPEA/ESALQ · proxy de insumo',
+        formatWhole: false,
+        footnote:
+            'Cálculo de saca 60 kg: valor da tonelada ÷ 16,667. Proxy indireto para farelo/ração (não há API diária de ração pronta).',
+        summaryBuilder: (val, dateBr, monthPct) {
+          final saca = _brl2.format(val / _kgPerTonOverSaca);
+          return [
+            if (dateBr != null) 'Data: $dateBr',
+            if (monthPct != null) 'Mês: $monthPct',
+            '~$saca/sc 60 kg',
+          ].join(' · ');
+        },
       ),
     ];
 

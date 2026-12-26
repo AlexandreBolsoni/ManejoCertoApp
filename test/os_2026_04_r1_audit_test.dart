@@ -35,7 +35,7 @@ List<HourlyWeatherSlot> _build5DaySlots({
 }) {
   final base = baseDateLocal ?? DateTime(2026, 12, 26);
   final slots = <HourlyWeatherSlot>[];
-  for (var d = 0; d < 5; d++) {
+  for (var d = 0; d < 7; d++) {
     final day = base.add(Duration(days: d));
     final dateStr =
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
@@ -406,7 +406,7 @@ void main() {
         nowUtc: DateTime.utc(2026, 12, 26, 16, 0),
       );
 
-      expect(spray.days.length, 5);
+      expect(spray.days.length, 7);
       expect(spray.days.first.isTodayWindowPassed, isTrue);
       expect(spray.days.first.passedWindowRange, '06h–09h');
       expect(spray.days.first.headline, 'Fora do horário ideal agora');
@@ -552,7 +552,7 @@ void main() {
         nowUtc: DateTime.utc(2026, 12, 26, 16, 0),
       );
 
-      expect(irr.days.length, 5);
+      expect(irr.days.length, 7);
       expect(irr.days.first.windows.length, 2);
       expect(irr.days.first.windows[0].status, AdvisoryTemporalStatus.missed);
       expect(irr.days.first.windows[1].status, AdvisoryTemporalStatus.available);
@@ -623,7 +623,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(find.text('0h'), findsOneWidget);
+      expect(find.text('00h'), findsOneWidget);
       expect(find.text('24h'), findsOneWidget);
     });
   });

@@ -174,7 +174,7 @@ void main() {
       );
       expect(digest.irrigation.status, AdvisoryTemporalStatus.unfavorable);
       expect(digest.irrigation.statusLabel, 'Avaliar solo');
-      expect(digest.spraying.days.length, 5);
+      expect(digest.spraying.days.length, 7);
       // Sem slots horarios reais, pulverizacao retorna estado explicito Indeterminado
       expect(digest.spraying.decisionState, SprayDecisionState.indeterminate);
     });

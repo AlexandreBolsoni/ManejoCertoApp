@@ -29,7 +29,7 @@ IntegratedWeatherSnapshot _buildTestSnapshot({
   final nowUtc = DateTime.utc(2026, 12, 24, 15);
   final defaultSlots = hourlySlots ??
       <HourlyWeatherSlot>[
-        for (var d = 0; d < 5; d++)
+        for (var d = 0; d < 7; d++)
           for (var h = 0; h < 24; h++)
             HourlyWeatherSlot(
               isoTime:
@@ -201,7 +201,7 @@ void main() {
         nowUtc: DateTime.utc(2026, 12, 24, 15),
       );
 
-      expect(irr.days.length, 5);
+      expect(irr.days.length, 7);
       expect(irr.days.first.dayOffset, 0);
       expect(irr.days.first.dayLabel, 'Hoje');
       expect(irr.days[1].status, AdvisoryTemporalStatus.unfavorable);
