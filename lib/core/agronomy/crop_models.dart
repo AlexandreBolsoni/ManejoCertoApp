@@ -474,7 +474,7 @@ class EvaluatedIrrigationDay {
   final String plainReason;
   final double waterDemandMmDay;
   final double rainMm;
-  final int rainProbPct;
+  final int? rainProbPct;
   final String? rainNotice;
   final List<IrrigationWindowOption> windows;
   final String? passedWindowRange;

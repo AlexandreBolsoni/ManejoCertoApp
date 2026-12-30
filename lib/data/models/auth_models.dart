@@ -79,6 +79,25 @@ class AuthUserModel {
         'provider': provider.storageKey,
       };
 
+  /// Somente os campos do perfil. O documento `users/{uid}` e gravado com merge,
+  /// entao qualquer chave a mais aqui apagaria a propriedade ou o cadastro.
+  Map<String, dynamic> toFirestoreProfilePayload() => {
+        'uid': uid,
+        'name': InputSanitizer.sanitizePlainText(name, maxLength: 100),
+        'email': InputSanitizer.sanitizeEmail(email),
+        'photoUrl': InputSanitizer.isValidPhotoField(photoUrl) ? photoUrl : null,
+        'customPhotoUrl': InputSanitizer.isValidPhotoField(customPhotoUrl)
+            ? customPhotoUrl
+            : null,
+        'photoRemoved': photoRemoved,
+        'roleLabel': roleLabel != null
+            ? InputSanitizer.sanitizePlainText(roleLabel, maxLength: 80)
+            : null,
+        'phone': phone != null ? InputSanitizer.sanitizePhone(phone) : null,
+        'provider': provider.storageKey,
+        'updatedAtIso': DateTime.now().toUtc().toIso8601String(),
+      };
+
   AuthUserModel copyWith({
     String? name,
     String? email,
@@ -289,6 +308,23 @@ class SavedLocationModel {
     return result;
   }
 
+  /// Propriedade principal espelhada em `users/{uid}.location`, que o site le.
+  Map<String, dynamic> toUserDocumentLocation() => {
+        'cep': cep,
+        'propertyName': propertyName,
+        'city': city,
+        'state': stateUf,
+        'ibgeCode': ibgeCode,
+        'neighborhood': neighborhood,
+        'streetOrReference': streetOrReference,
+        'cropName': cropName,
+        'crops': crops,
+        'areaHa': areaHa,
+        'latitude': latitude,
+        'longitude': longitude,
+        'registeredAt': registeredAtUtc.toIso8601String(),
+      };
+
   /// Mapa estritamente compativel com `isValidLocationPayload()` (<= 28 campos).
   Map<String, dynamic> toFirestorePayload({required String uid}) => {
         'id': id,
@@ -380,48 +416,16 @@ class CompleteUserRecord {
   final SavedLocationModel? activeLocation;
   final bool onboardingCompleted;
 
-  /// Payload compativel com `isValidUserPayload()` (<= 25 campos).
+  /// Payload completo, usado apenas ao criar a conta. Para editar o perfil use
+  /// [AuthUserModel.toFirestoreProfilePayload], que nao toca na propriedade.
   Map<String, dynamic> toFirestoreUserPayload() {
     final loc = activeLocation;
     return {
-      'uid': user.uid,
-      'name': InputSanitizer.sanitizePlainText(user.name, maxLength: 100),
-      'email': InputSanitizer.sanitizeEmail(user.email),
-      'photoUrl': InputSanitizer.isValidPhotoField(user.photoUrl)
-          ? user.photoUrl
-          : null,
-      'customPhotoUrl': InputSanitizer.isValidPhotoField(user.customPhotoUrl)
-          ? user.customPhotoUrl
-          : null,
-      'photoRemoved': user.photoRemoved,
-      'roleLabel': user.roleLabel != null
-          ? InputSanitizer.sanitizePlainText(user.roleLabel, maxLength: 80)
-          : null,
-      'phone': user.phone != null
-          ? InputSanitizer.sanitizePhone(user.phone)
-          : null,
-      'provider': user.provider.storageKey,
+      ...user.toFirestoreProfilePayload(),
       'permissions': permissions?.toJson(),
-      'location': loc != null
-          ? {
-              'cep': loc.cep,
-              'propertyName': loc.propertyName,
-              'city': loc.city,
-              'state': loc.stateUf,
-              'ibgeCode': loc.ibgeCode,
-              'neighborhood': loc.neighborhood,
-              'streetOrReference': loc.streetOrReference,
-              'cropName': loc.cropName,
-              'crops': loc.crops,
-              'areaHa': loc.areaHa,
-              'latitude': loc.latitude,
-              'longitude': loc.longitude,
-              'registeredAt': loc.registeredAtUtc.toIso8601String(),
-            }
-          : null,
+      'location': loc?.toUserDocumentLocation(),
       'crops': loc?.crops ?? const <String>[],
       'onboardingCompleted': onboardingCompleted,
-      'updatedAtIso': DateTime.now().toUtc().toIso8601String(),
     };
   }
 }

@@ -135,7 +135,7 @@ class CropDecisionEngine {
     bool isWet(HourlyWeatherSlot s) {
       if (s.rainMm >= 0.3) return true;
       if (s.modelsCount >= 2 && s.rainModelsWetCount >= 2) return true;
-      if (s.rainProbPct >= 75 && s.rainMm >= 0.1) return true;
+      if ((s.rainProbPct ?? 0) >= 75 && s.rainMm >= 0.1) return true;
       return false;
     }
 
@@ -1017,7 +1017,7 @@ class CropDecisionEngine {
               : 'Previsão horária ausente ou desatualizada (acima de 24h). Atualize os dados para avaliar as janelas de irrigação.',
           waterDemandMmDay: baseDemand,
           rainMm: d == 0 ? telemetry.todayRainMm : 0,
-          rainProbPct: 0,
+          rainProbPct: null,
           et0Mm: telemetry.et0Mm,
           isIndeterminate: !(hasLocalRain && d == 0),
         );
@@ -1082,7 +1082,7 @@ class CropDecisionEngine {
                 : 'Previsão horária insuficiente para pontuar as janelas de $dayLabel.',
             waterDemandMmDay: fallbackDemand,
             rainMm: dayRef?.rainSumMm ?? 0,
-            rainProbPct: dayRef?.rainProbPct ?? 0,
+            rainProbPct: dayRef?.rainProbPct,
             et0Mm: telemetry.et0Mm,
             isIndeterminate: true,
           ),
@@ -1105,9 +1105,10 @@ class CropDecisionEngine {
       final dayRainMm = dayRainSumHourly > 0
           ? dayRainSumHourly
           : (dayRef?.rainSumMm ?? (dayOffset == 0 ? telemetry.todayRainMm : 0.0));
-      final dayRainProb = daySlots.isNotEmpty
-          ? daySlots.map((s) => s.rainProbPct).reduce(math.max)
-          : (dayRef?.rainProbPct ?? 0);
+      final slotRainProbs = daySlots.map((s) => s.rainProbPct).nonNulls;
+      final dayRainProb = slotRainProbs.isNotEmpty
+          ? slotRainProbs.reduce(math.max)
+          : dayRef?.rainProbPct;
 
       // Faixa intermodelo de chuva diaria quando ha multi-modelo
       final rainMinSum = daySlots
@@ -1126,7 +1127,7 @@ class CropDecisionEngine {
 
       final wetModelHours = daySlots.where((s) => s.rainModelsWetCount >= 2).length;
       final strongRainConsensus = dayRainMm >= 10.0 &&
-          (telemetry.activeModelsCount < 2 || wetModelHours >= 2 || dayRainProb >= 65);
+          (telemetry.activeModelsCount < 2 || wetModelHours >= 2 || (dayRainProb ?? 0) >= 65);
 
       final hasLocalHeavyRain =
           dayOffset == 0 && effectiveRainKind == LocalRainConfirmationKind.heavyRain;
@@ -1687,9 +1688,10 @@ class CropDecisionEngine {
 
       // 3. Chuva leve / probabilidade no horario (25 pts)
       var rainPts = 25.0;
-      if (s.rainMm >= 0.3 || s.rainProbPct >= 65) {
+      final rainProb = s.rainProbPct ?? 0;
+      if (s.rainMm >= 0.3 || rainProb >= 65) {
         rainPts = 10;
-      } else if (s.rainProbPct >= 45) {
+      } else if (rainProb >= 45) {
         rainPts = 18;
       }
 

@@ -519,12 +519,7 @@ class AuthRepository {
       aggregateId: nextUser.uid,
       collectionPath: 'users',
       documentId: nextUser.uid,
-      payload: CompleteUserRecord(
-        user: nextUser,
-        permissions: await getStoredConsent(),
-        activeLocation: null,
-        onboardingCompleted: false,
-      ).toFirestoreUserPayload(),
+      payload: nextUser.toFirestoreProfilePayload(),
     );
 
     return Success(nextUser);

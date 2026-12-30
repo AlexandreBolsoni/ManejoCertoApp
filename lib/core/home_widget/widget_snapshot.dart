@@ -61,7 +61,7 @@ class WidgetHourlyEntry {
 
   final String hourLabel;
   final String tempDisplay;
-  final int rainPct;
+  final int? rainPct;
   final String icon;
 
   Map<String, dynamic> toJson() => {
@@ -79,7 +79,7 @@ class WidgetHourlyEntry {
     return WidgetHourlyEntry(
       hourLabel: hour,
       tempDisplay: temp,
-      rainPct: (InputSanitizer.parseInt(raw['rainPct']) ?? 0).clamp(0, 100),
+      rainPct: InputSanitizer.parseInt(raw['rainPct'])?.clamp(0, 100),
       icon: _sanitizeSharedIconName((raw['icon'] ?? '').toString()),
     );
   }
@@ -97,7 +97,7 @@ class WidgetWeeklyEntry {
 
   final String dayLabel;
   final String minMaxDisplay;
-  final int rainPct;
+  final int? rainPct;
   final String icon;
 
   Map<String, dynamic> toJson() => {
@@ -115,7 +115,7 @@ class WidgetWeeklyEntry {
     return WidgetWeeklyEntry(
       dayLabel: day,
       minMaxDisplay: range,
-      rainPct: (InputSanitizer.parseInt(raw['rainPct']) ?? 0).clamp(0, 100),
+      rainPct: InputSanitizer.parseInt(raw['rainPct'])?.clamp(0, 100),
       icon: _sanitizeSharedIconName((raw['icon'] ?? '').toString()),
     );
   }
@@ -152,7 +152,7 @@ class WidgetMarketEntry {
       label: label,
       priceDisplay: price,
       changeDisplay:
-          InputSanitizer.sanitizePlainText(raw['changeDisplay'] ?? '', maxLength: 18),
+          InputSanitizer.sanitizePlainText(raw['changeDisplay'] ?? '', maxLength: 24),
       isDown: raw['isDown'] == true,
     );
   }
@@ -192,7 +192,7 @@ class WidgetMarketSnapshotV1 {
           priceDisplay: InputSanitizer.sanitizePlainText(q.price, maxLength: 20),
           changeDisplay: InputSanitizer.sanitizePlainText(
             q.variationLabel,
-            maxLength: 16,
+            maxLength: 24,
           ),
           isDown: q.trend == 'down',
         ),
@@ -211,10 +211,15 @@ class WidgetMarketSnapshotV1 {
       pushQuote(q);
     }
 
+    final synced = overview.liveFxSynced || overview.liveAgroSynced;
     return WidgetMarketSnapshotV1(
       items: chosen,
       lastUpdatedLabel: InputSanitizer.sanitizePlainText(
-        isOffline ? 'Offline · ${overview.lastSyncedLabel}' : overview.lastSyncedLabel,
+        !synced
+            ? 'Não sincronizado'
+            : isOffline
+                ? 'Offline · ${overview.lastSyncedLabel}'
+                : overview.lastSyncedLabel,
         maxLength: 36,
       ),
       isOffline: isOffline,
@@ -564,16 +569,18 @@ class WidgetSnapshotV1 {
       final hourLabel = idx == 0
           ? 'Agora'
           : '${slot.hour24.toString().padLeft(2, '0')}h';
-      final iconKey = slot.rainProbPct >= 55 || slot.rainMm >= 0.4
-          ? 'rain'
-          : (slot.isNight ? 'cloudMoon' : 'cloudSun');
+      final iconKey = _normalizeIconKey(
+        slot.isNight ? 'cloudMoon' : 'cloudSun',
+        weatherCode: slot.weatherCode,
+        isDay: !slot.isNight,
+      );
       return WidgetHourlyEntry(
         hourLabel: hourLabel,
         tempDisplay: UnitConverter.formatTemp(
           slot.tempC,
           metricUnits: metricUnits,
         ).replaceAll('C', '').replaceAll('F', ''),
-        rainPct: slot.rainProbPct.clamp(0, 100),
+        rainPct: slot.rainProbPct?.clamp(0, 100),
         icon: iconKey,
       );
     }).toList(growable: false);
@@ -590,8 +597,8 @@ class WidgetSnapshotV1 {
       return WidgetWeeklyEntry(
         dayLabel: InputSanitizer.sanitizePlainText(d.dayLabel, maxLength: 8),
         minMaxDisplay: '$lo/$hi',
-        rainPct: d.rainProbPct.clamp(0, 100),
-        icon: d.rainProbPct >= 60 ? 'rain' : _sanitizeIconName(d.iconName),
+        rainPct: d.rainProbPct?.clamp(0, 100),
+        icon: (d.rainProbPct ?? 0) >= 60 ? 'rain' : _sanitizeIconName(d.iconName),
       );
     }).toList(growable: false);
 

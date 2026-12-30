@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Escurece a base e o lado do texto; o sol, a direita, fica limpo -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#42081526" android:centerColor="#2E081526" android:centerY="0.35" android:endColor="#C4081526" android:type="linear" />
+        </shape>
+    </item>
+    <item android:right="56dp">
+        <shape android:shape="rectangle">
+            <gradient android:angle="0" android:startColor="#A6081526" android:centerColor="#85081526" android:centerX="0.72" android:endColor="#00081526" android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

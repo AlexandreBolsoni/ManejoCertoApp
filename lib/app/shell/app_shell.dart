@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,7 @@ import '../../data/local/database_providers.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/device_preferences_repository.dart';
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../shared/widgets/volumetric_sky_layer.dart' show SkySceneAssets;
 import '../../shared/widgets/widgets.dart';
 import '../router/app_routes.dart';
 
@@ -126,6 +128,9 @@ final activeAtmosphereProvider = Provider<AsyncValue<WeatherAtmosphereState>>((r
           conditionIcon: snap.conditionIcon,
           conditionText: snap.conditionText,
           windSpeedKmh: snap.windSpeedKmh,
+          cloudCoverPct: snap.slotAt(snap.syncedAtUtc)?.cloudCoverPct,
+          windFromDeg: snap.windDirectionDeg,
+          visibilityKm: snap.visibilityKm,
         ),
       );
     }
@@ -180,10 +185,12 @@ class AppShell extends ConsumerWidget {
     final skyCondition = atmosphere.condition;
     final authState = ref.watch(authSessionProvider);
     final isDark = themeState.resolvedBrightness == Brightness.dark;
+    final volumetricSky = SkySceneAssets.instance != null;
     final glassPalette = SolarGlassPalette.resolve(
       phase: atmosphere.solarPhase,
       condition: skyCondition,
       isDark: isDark,
+      volumetricSky: volumetricSky,
     );
     final atmoAccessibility = ref.watch(atmosphereAccessibilityProvider);
     final tierConfig = AtmosphereQualityTierConfig.resolve(
@@ -202,7 +209,12 @@ class AppShell extends ConsumerWidget {
             .firstWhere((part) => part.isNotEmpty, orElse: () => 'Minha conta'))
         : 'Entrar na conta';
 
-    return ResponsiveBuilder(
+    // Na tela Hoje o ceu e escuro no topo mesmo no tema claro: relogio e
+    // bateria do celular precisam ser brancos.
+    final lightStatusIcons =
+        !isDark && volumetricSky && currentPath == AppRoutes.today;
+
+    final shell = ResponsiveBuilder(
       builder: (context, info) {
         final showRainFab = currentPath != AppRoutes.locationSetup;
 
@@ -224,6 +236,10 @@ class AppShell extends ConsumerWidget {
             solarWindow: themeState.solarClock.window,
             dataSaverActive: network.isDataSaverActive,
             accessibility: atmoAccessibility,
+            // Fora da tela Hoje ha titulos direto sobre o ceu.
+            contentVeil: currentPath == AppRoutes.today
+                ? 0
+                : (isDark ? .42 : .62),
             onActiveTierChanged: (tier) =>
                 ref.read(activeAtmosphereTierProvider.notifier).report(tier),
             child: info.isCompact
@@ -378,6 +394,18 @@ class AppShell extends ConsumerWidget {
           ),
         );
       },
+    );
+    if (!lightStatusIcons) return shell;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: shell,
     );
   }
 }

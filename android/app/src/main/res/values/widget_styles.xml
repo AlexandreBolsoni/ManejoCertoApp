@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Letra dos widgets: tamanhos do canvas "Widgets com céu novo" -->
+<resources>
+    <style name="McWidgetText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:shadowColor">#A6000000</item>
+        <item name="android:shadowDy">2</item>
+        <item name="android:shadowRadius">4</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="McWidgetText.Strong">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="McWidgetText.Place" parent="McWidgetText.Strong">
+
+    </style>
+    <style name="McWidgetText.Time">
+        <item name="android:textColor">#EBFFFFFF</item>
+    </style>
+    <style name="McWidgetText.Temp">
+        <item name="android:ellipsize">none</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">36sp</item>
+    </style>
+    <style name="McWidgetText.TempLarge" parent="McWidgetText.Temp">
+        <item name="android:textSize">46sp</item>
+    </style>
+    <style name="McWidgetText.Condition" parent="McWidgetText.Strong">
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="McWidgetText.Column">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+    </style>
+    <style name="McWidgetText.ColumnTemp" parent="McWidgetText.Column">
+        <item name="android:textSize">17sp</item>
+    </style>
+    <style name="McWidgetText.Rain" parent="McWidgetText.Column">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">#BFE3FF</item>
+    </style>
+    <style name="McWidgetText.MetricLabel">
+        <item name="android:textColor">#EBFFFFFF</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <style name="McWidgetText.MetricValue" parent="McWidgetText.Strong">
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="McWidgetText.Price" parent="McWidgetText.Strong">
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="McWidgetText.Tab">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="McWidgetText.Alert">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:shadowColor">#00000000</item>
+        <item name="android:textColor">#2B1D00</item>
+    </style>
+</resources>

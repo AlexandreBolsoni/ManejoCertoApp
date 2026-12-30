@@ -128,7 +128,7 @@ class LocationsRepository {
 
     await _db.transaction(() async {
       if (makeActive) {
-        await _db.locationsDao.clearActiveForAccount(accountId, exceptId: locId);
+        await _deactivateOthers(accountId, exceptId: locId, nowUtc: now);
       }
       await _db.locationsDao.upsertLocation(_toCompanion(model));
       if (accountId != 'guest') {
@@ -141,6 +141,7 @@ class LocationsRepository {
           payload: model.toFirestorePayload(uid: accountId),
           baseRevision: model.revision,
         );
+        if (makeActive) await _enqueueMainLocation(accountId, model);
       }
     });
 
@@ -149,36 +150,91 @@ class LocationsRepository {
 
   Future<void> setActiveLocation(String accountId, String locationId) async {
     final target = await _db.locationsDao.getById(locationId);
-    if (target == null || target.accountId != accountId) return;
-    final now = DateTime.now().toUtc();
+    if (target == null || target.accountId != accountId || target.isDeleted) {
+      return;
+    }
+    await _db.transaction(() => _activate(accountId, target));
+  }
 
-    await _db.transaction(() async {
-      await _db.locationsDao.clearActiveForAccount(accountId, exceptId: locationId);
-      final updated = _mapRow(target).copyWith(
-        isActive: true,
-        updatedAtUtc: now,
-        revision: target.revision + 1,
-        syncStatus: accountId == 'guest' ? 'local' : 'pending',
-        deviceId: _deviceId,
+  Future<void> _activate(String accountId, LocationsTableData target) async {
+    final now = DateTime.now().toUtc();
+    final locationId = target.id;
+    await _deactivateOthers(accountId, exceptId: locationId, nowUtc: now);
+    final updated = _mapRow(target).copyWith(
+      isActive: true,
+      updatedAtUtc: now,
+      revision: target.revision + 1,
+      syncStatus: accountId == 'guest' ? 'local' : 'pending',
+      deviceId: _deviceId,
+    );
+    await _db.locationsDao.upsertLocation(_toCompanion(updated));
+    if (accountId != 'guest') {
+      await _outbox.enqueueUpsert(
+        accountId: accountId,
+        aggregateType: 'location',
+        aggregateId: locationId,
+        collectionPath: 'users/$accountId/locations',
+        documentId: locationId,
+        payload: updated.toFirestorePayload(uid: accountId),
+        baseRevision: updated.revision,
       );
-      await _db.locationsDao.upsertLocation(_toCompanion(updated));
-      if (accountId != 'guest') {
-        await _outbox.enqueueUpsert(
-          accountId: accountId,
-          aggregateType: 'location',
-          aggregateId: locationId,
-          collectionPath: 'users/$accountId/locations',
-          documentId: locationId,
-          payload: updated.toFirestorePayload(uid: accountId),
-          baseRevision: updated.revision,
-        );
-      }
-    });
+      await _enqueueMainLocation(accountId, updated);
+    }
+  }
+
+  /// Desmarca as demais propriedades no aparelho e na nuvem. Envia so os campos
+  /// alterados para nao sobrescrever edicoes feitas no site.
+  Future<void> _deactivateOthers(
+    String accountId, {
+    required String exceptId,
+    required DateTime nowUtc,
+  }) async {
+    final others = (await _db.locationsDao.getForAccount(accountId))
+        .where((row) => row.isActive && row.id != exceptId)
+        .toList(growable: false);
+    await _db.locationsDao.clearActiveForAccount(accountId, exceptId: exceptId);
+    if (accountId == 'guest') return;
+    for (final row in others) {
+      await _outbox.enqueueUpsert(
+        accountId: accountId,
+        aggregateType: 'location_flag',
+        aggregateId: row.id,
+        collectionPath: 'users/$accountId/locations',
+        documentId: row.id,
+        payload: {
+          'uid': accountId,
+          'isActive': false,
+          'updatedAtIso': nowUtc.toIso8601String(),
+        },
+      );
+    }
+  }
+
+  /// Mantem `users/{uid}.location` igual a propriedade ativa (o site le os dois).
+  Future<void> _enqueueMainLocation(
+    String accountId,
+    SavedLocationModel? location,
+  ) {
+    return _outbox.enqueueUpsert(
+      accountId: accountId,
+      aggregateType: 'main_location',
+      aggregateId: accountId,
+      collectionPath: 'users',
+      documentId: accountId,
+      payload: {
+        'uid': accountId,
+        'location': location?.toUserDocumentLocation(),
+        'crops': location?.crops ?? const <String>[],
+        'onboardingCompleted': location != null,
+        'updatedAtIso': DateTime.now().toUtc().toIso8601String(),
+      },
+    );
   }
 
   Future<void> deleteLocation(String accountId, String locationId) async {
     final now = DateTime.now().toUtc();
     await _db.transaction(() async {
+      final target = await _db.locationsDao.getById(locationId);
       await _db.locationsDao.markDeleted(locationId, now);
       if (accountId != 'guest') {
         await _outbox.enqueueDelete(
@@ -188,6 +244,15 @@ class LocationsRepository {
           collectionPath: 'users/$accountId/locations',
           documentId: locationId,
         );
+      }
+
+      // Sem a ativa, a mais recente assume; sem nenhuma, a principal e limpa.
+      if (target == null || !target.isActive) return;
+      final remaining = await _db.locationsDao.getForAccount(accountId);
+      if (remaining.isNotEmpty) {
+        await _activate(accountId, remaining.first);
+      } else if (accountId != 'guest') {
+        await _enqueueMainLocation(accountId, null);
       }
     });
   }
@@ -259,12 +324,14 @@ class LocationsRepository {
 
     if (fetched.isEmpty) return;
 
-    final hasAnyActive = fetched.any((loc) => loc.isActive && !loc.isDeleted);
-    for (var i = 0; i < fetched.length; i++) {
-      final remote = (!hasAnyActive && i == 0 && !fetched[i].isDeleted)
-          ? fetched[i].copyWith(isActive: true)
-          : fetched[i];
+    await _db.transaction(() => _applyRemote(accountId, fetched));
+  }
 
+  Future<void> _applyRemote(
+    String accountId,
+    List<SavedLocationModel> fetched,
+  ) async {
+    for (final remote in fetched) {
       final localRow = await _db.locationsDao.getById(remote.id);
       final shouldApply = ConflictResolver.shouldApplyRemote(
         localHasPendingWrite: localRow?.syncStatus == 'pending',
@@ -277,6 +344,18 @@ class LocationsRepository {
 
       await _db.locationsDao.upsertLocation(
         _toCompanion(remote.copyWith(syncStatus: 'synced')),
+      );
+    }
+
+    // So uma propriedade pode ficar ativa: vale a alterada por ultimo, a mesma
+    // regra do site. A lista ja vem com as ativas primeiro, da mais nova a mais antiga.
+    final rows = await _db.locationsDao.getForAccount(accountId);
+    if (rows.isEmpty) return;
+    final keep = rows.first;
+    await _db.locationsDao.clearActiveForAccount(accountId, exceptId: keep.id);
+    if (!keep.isActive) {
+      await _db.locationsDao.upsertLocation(
+        keep.toCompanion(false).copyWith(isActive: const Value(true)),
       );
     }
   }

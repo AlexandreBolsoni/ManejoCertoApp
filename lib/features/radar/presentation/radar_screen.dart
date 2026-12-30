@@ -13,6 +13,7 @@ import '../../../core/theme/theme.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/unit_converter.dart';
 import '../../../data/data_providers.dart';
+import '../../../data/datasources/local/reference_stations_db.dart';
 import '../../../data/models/account_models.dart';
 import '../../../data/models/auth_models.dart';
 import '../../../data/models/weather_models.dart';
@@ -230,14 +231,18 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
         ),
       ),
       if (snapshot != null)
-        for (final st in snapshot.nearbyStations.take(4))
+        for (final (station: st, :distanceKm)
+            in ReferenceStationsDb.nearestInmetStations(
+          latitude: snapshot.latitude,
+          longitude: snapshot.longitude,
+        ))
           Marker(
             point: LatLng(st.latitude, st.longitude),
             width: 34,
             height: 34,
             child: Tooltip(
               message:
-                  '${st.stationCode} · ${st.municipality} (${st.distanceKm} km)',
+                  '${st.stationCode} · ${st.municipality} ($distanceKm km)',
               child: Container(
                 decoration: BoxDecoration(
                   color: const Color(0xD9101A26),
@@ -600,7 +605,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
           child: Text(
             'Toque em qualquer ponto do mapa para sondar a grade espacial '
             'Open-Meteo (${isEco ? '3×3 em Economia Rural' : '5×5 padrão'}). '
-            'Estações próximas exibidas são referências locais calibradas.',
+            'Os ícones de estação INMET marcam apenas o local, sem medição.',
             style: context.mcText.bodySmall?.copyWith(color: mc.textSecondary),
           ),
         ),

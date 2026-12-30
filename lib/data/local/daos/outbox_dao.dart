@@ -61,7 +61,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 t.status.isIn(const ['pending', 'retry']) &
                 t.nextRetryAtUtc.isSmallerOrEqualValue(nowUtc),
           )
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAtUtc)])
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.createdAtUtc),
+            // Operacoes criadas no mesmo segundo saem na ordem em que entraram.
+            (t) => OrderingTerm.asc(t.rowId),
+          ])
           ..limit(limit))
         .get();
   }

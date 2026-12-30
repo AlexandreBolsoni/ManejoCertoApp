@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../theme/weather_atmosphere.dart';
 import '../utils/app_logger.dart';
 import 'home_widget_adapter_stub.dart'
     if (dart.library.io) 'home_widget_adapter_io.dart';
@@ -12,15 +13,15 @@ import 'widget_snapshot.dart';
 
 /// Estilo visual dos widgets na tela inicial Android (OS-2026-03).
 enum WidgetVisualStyle {
+  atmospheric(
+    'atmospheric',
+    'Céu do app',
+    'O mesmo céu do aplicativo, conforme o tempo no seu local, mudando devagar.',
+  ),
   traditional(
     'traditional',
     'Tradicional',
     'Fundo liso com degradê que muda de cor conforme a hora do dia. Mais limpo e fácil de ler.',
-  ),
-  atmospheric(
-    'atmospheric',
-    'Atmosférico',
-    'Fundo ilustrado com nuvens, sol, chuva ou estrelas acompanhando o tempo real do local.',
   ),
   neutral(
     'neutral',
@@ -37,8 +38,25 @@ enum WidgetVisualStyle {
   static WidgetVisualStyle fromStorage(String? raw) {
     return WidgetVisualStyle.values.firstWhere(
       (item) => item.storageKey == raw,
-      orElse: () => WidgetVisualStyle.traditional,
+      orElse: () => WidgetVisualStyle.atmospheric,
     );
+  }
+}
+
+/// Se o ceu dos widgets alterna as imagens. Lido por `ManejoCertoWidgetRenderer`.
+enum WidgetSkyMotion {
+  /// Segue o ajuste de animacoes do Android.
+  system,
+
+  /// A pessoa pediu para ignorar as animacoes desligadas do Android.
+  always,
+
+  /// "Estaticas" nas Preferencias.
+  off;
+
+  static WidgetSkyMotion of(AtmosphereAccessibilitySettings settings) {
+    if (settings.comfortMode == AnimationComfortMode.staticOnly) return off;
+    return settings.ignoreOsReducedMotion ? always : system;
   }
 }
 
@@ -65,6 +83,7 @@ class HomeWidgetBridge {
   static const String snapshotStorageKey = 'mc_widget_snapshot_v1';
   static const String marketSnapshotStorageKey = 'mc_widget_market_v1';
   static const String widgetStyleStorageKey = 'mc_widget_style_v1';
+  static const String widgetMotionStorageKey = 'mc_widget_motion_v1';
   static const String qualifiedCompactAndroidProvider =
       'br.app.manejocerto.manejo_certo.ManejoCertoCompactWidgetProvider';
   static const String qualifiedExpandedAndroidProvider =
@@ -143,13 +162,18 @@ class HomeWidgetBridge {
     }
   }
 
-  Future<void> saveWidgetStyle(WidgetVisualStyle style) async {
+  Future<void> saveWidgetStyle(WidgetVisualStyle style) =>
+      _saveLook(widgetStyleStorageKey, style.storageKey);
+
+  Future<void> saveWidgetMotion(WidgetSkyMotion motion) =>
+      _saveLook(widgetMotionStorageKey, motion.name);
+
+  Future<void> _saveLook(String key, String value) async {
     if (!_isSupportedPlatform) return;
     try {
-      await _adapter.saveWidgetData<String>(
-        widgetStyleStorageKey,
-        style.storageKey,
-      );
+      // Ja gravado: evita redesenhar os widgets a cada abertura do app.
+      if (await _adapter.getWidgetData<String>(key) == value) return;
+      await _adapter.saveWidgetData<String>(key, value);
       await updateWidgets();
     } on MissingPluginException {
       // Ignore on unsupported hosts/tests.

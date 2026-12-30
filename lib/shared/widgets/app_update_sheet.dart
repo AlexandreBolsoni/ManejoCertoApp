@@ -4,13 +4,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/theme.dart';
 import '../../core/update/app_update_service.dart';
-import 'app_badge.dart';
 import 'app_button.dart';
 import 'app_card.dart';
 import 'app_icon.dart';
 
-/// Bottom sheet completa de verificacao, explicacao de permissao, download com
-/// progresso e instalacao direta do APK pelo proprio aplicativo.
+/// Bottom sheet de atualizacao: um titulo com o estado, uma linha com as
+/// versoes e uma unica acao principal. Fechar durante o download so minimiza.
 class AppUpdateSheet extends ConsumerWidget {
   const AppUpdateSheet({super.key});
 
@@ -32,17 +31,36 @@ class AppUpdateSheet extends ConsumerWidget {
     }
   }
 
-  String _formatBytesMb(int bytes) {
-    if (bytes <= 0) return '0,0 MB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+  static String _title(AppUpdateState state) => switch (state.stage) {
+        AppUpdateStage.checking => 'Procurando atualização',
+        AppUpdateStage.needsInstallPermission => 'Falta uma permissão',
+        AppUpdateStage.downloading => 'Baixando atualização',
+        AppUpdateStage.verifying => 'Conferindo o arquivo',
+        AppUpdateStage.readyToInstall => 'Pronta para instalar',
+        AppUpdateStage.installing => 'Abrindo o instalador',
+        AppUpdateStage.error => 'Não deu certo',
+        _ => state.availableRelease != null
+            ? 'Nova versão disponível'
+            : 'Atualização do aplicativo',
+      };
+
+  static String _subtitle(AppUpdateState state) {
+    final release = state.availableRelease;
+    if (release == null) return 'Versão ${state.installedVersion}';
+    final versions =
+        'Da ${state.installedVersion} para a ${release.version}';
+    return release.sizeLabel.isEmpty
+        ? versions
+        : '$versions · ${release.sizeLabel}';
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mc = context.mcColors;
     final state = ref.watch(appUpdateControllerProvider);
-    final controller = ref.read(appUpdateControllerProvider.notifier);
     final release = state.availableRelease;
+    final inProgress = state.stage == AppUpdateStage.downloading ||
+        state.stage == AppUpdateStage.verifying;
 
     return Container(
       decoration: BoxDecoration(
@@ -53,9 +71,9 @@ class AppUpdateSheet extends ConsumerWidget {
         border: Border.all(color: mc.borderSubtle),
       ),
       padding: EdgeInsets.fromLTRB(
-        20,
-        14,
-        20,
+        24,
+        12,
+        24,
         20 + MediaQuery.paddingOf(context).bottom,
       ),
       child: SingleChildScrollView(
@@ -73,253 +91,244 @@ class AppUpdateSheet extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const AppIconBadge(icon: AppIconName.download, size: 42),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        release != null
-                            ? 'Nova versão ${release.tagName}'
-                            : 'Atualização do aplicativo',
-                        style: context.mcText.titleLarge?.copyWith(
-                          color: mc.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        'Instalada no aparelho: v${state.installedVersion}',
-                        style: context.mcText.bodySmall?.copyWith(
-                          color: mc.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (release != null && release.sizeLabel.isNotEmpty)
-                  AppStatusBadge(
-                    label: release.sizeLabel,
-                    tone: AppBadgeTone.brand,
-                  ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Minimizar',
-                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                  onPressed: () {
-                    controller.setMinimized(true);
-                    Navigator.of(context, rootNavigator: true).pop();
-                  },
-                  icon: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 22,
-                    color: mc.textSecondary,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 22),
+            Text(
+              _title(state),
+              style: context.mcText.titleLarge?.copyWith(
+                color: mc.textPrimary,
+              ),
             ),
-            const SizedBox(height: 14),
-            if (release != null && release.releaseNotes.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: mc.bgCardSubtle,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: mc.borderSubtle),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Novidades desta versão',
-                      style: context.mcText.labelLarge?.copyWith(
-                        color: mc.brandSoftText,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      release.releaseNotes,
-                      maxLines: 6,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.mcText.bodySmall?.copyWith(
-                        color: mc.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
+            const SizedBox(height: 4),
+            Text(
+              _subtitle(state),
+              style: context.mcText.bodyMedium?.copyWith(
+                color: mc.textSecondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              const SizedBox(height: 12),
-            ],
-            if (state.stage == AppUpdateStage.needsInstallPermission) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: mc.alertIconBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: mc.alertWarningBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Autorização única do Android',
-                      style: context.mcText.titleSmall?.copyWith(
-                        color: mc.textPrimary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Como o app ainda é instalado direto pelo GitHub (fora da Play Store), '
-                      'o Android pede uma única vez para você ligar "Permitir desta fonte" para o Manejo Certo. '
-                      'Seus dados e login continuam intactos.',
-                      style: context.mcText.bodySmall?.copyWith(
-                        color: mc.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              AppButton(
-                label: 'Abrir permissão e continuar',
-                icon: AppIconName.settings,
-                expanded: true,
-                onPressed: controller.openInstallSettingsAndRetry,
-              ),
-            ] else if (state.stage == AppUpdateStage.downloading ||
-                state.stage == AppUpdateStage.verifying) ...[
-              LinearProgressIndicator(
-                value: state.stage == AppUpdateStage.verifying
-                    ? null
-                    : state.downloadProgress,
-                minHeight: 8,
-                borderRadius: AppRadii.pillBorder,
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      state.statusMessage ?? 'Baixando atualização...',
-                      style: context.mcText.bodySmall?.copyWith(
-                        color: mc.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (state.stage == AppUpdateStage.downloading)
-                    Text(
-                      '${(state.downloadProgress * 100).round()}% · ${_formatBytesMb(state.downloadedBytes)}',
-                      style: context.mcText.labelSmall?.copyWith(
-                        color: mc.textSecondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Minimizar',
-                      variant: AppButtonVariant.softPill,
-                      expanded: true,
-                      onPressed: () {
-                        controller.setMinimized(true);
-                        Navigator.of(context, rootNavigator: true).pop();
-                      },
-                    ),
-                  ),
-                  if (state.stage == AppUpdateStage.downloading) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: AppButton(
-                        label: 'Cancelar',
-                        variant: AppButtonVariant.quiet,
-                        expanded: true,
-                        onPressed: controller.cancelDownload,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Você pode minimizar e continuar usando o app normalmente — avisaremos assim que ficar pronto para instalar.',
-                textAlign: TextAlign.center,
-                style: context.mcText.bodySmall?.copyWith(
-                  color: mc.textSecondary,
-                ),
-              ),
-            ] else ...[
-              if (state.errorMessage != null) ...[
-                Text(
-                  state.errorMessage!,
-                  style: context.mcText.bodySmall?.copyWith(
-                    color: mc.alertWarningText,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ] else if (state.statusMessage != null) ...[
-                Text(
-                  state.statusMessage!,
-                  style: context.mcText.bodySmall?.copyWith(
-                    color: mc.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (release != null)
-                AppButton(
-                  label: state.stage == AppUpdateStage.readyToInstall
-                      ? 'Instalar agora (${release.tagName})'
-                      : 'Baixar e atualizar agora (${release.tagName})',
-                  icon: AppIconName.download,
-                  loading: state.stage == AppUpdateStage.installing,
-                  expanded: true,
-                  onPressed: state.isBusy
-                      ? null
-                      : (state.stage == AppUpdateStage.readyToInstall
-                          ? controller.installDownloadedApk
-                          : controller.startDownloadAndInstall),
-                )
-              else
-                AppButton(
-                  label: 'Verificar atualizações agora',
-                  icon: AppIconName.refresh,
-                  loading: state.stage == AppUpdateStage.checking,
-                  expanded: true,
-                  onPressed: state.isBusy
-                      ? null
-                      : () => controller.checkForUpdates(),
-                ),
-            ],
-            const SizedBox(height: 8),
-            AppButton(
-              label: 'Abrir página de Releases no GitHub',
-              variant: AppButtonVariant.quiet,
-              expanded: true,
-              onPressed: () {
-                final uri = Uri.tryParse(
-                  release?.releasePageUrl ?? AppUpdateService.releasesWebUrl,
-                );
-                if (uri != null) {
-                  launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              },
             ),
+            if (!inProgress &&
+                state.stage != AppUpdateStage.error &&
+                state.stage != AppUpdateStage.needsInstallPermission &&
+                release != null &&
+                release.releaseNotes.isNotEmpty)
+              _ReleaseNotes(notes: release.releaseNotes),
+            const SizedBox(height: 20),
+            ..._actions(context, ref, state),
           ],
         ),
       ),
     );
   }
+
+  List<Widget> _actions(
+    BuildContext context,
+    WidgetRef ref,
+    AppUpdateState state,
+  ) {
+    final mc = context.mcColors;
+    final controller = ref.read(appUpdateControllerProvider.notifier);
+    final release = state.availableRelease;
+
+    Widget message(String text, {Color? color}) => Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Text(
+            text,
+            style: context.mcText.bodyMedium?.copyWith(
+              color: color ?? mc.textSecondary,
+            ),
+          ),
+        );
+
+    switch (state.stage) {
+      case AppUpdateStage.needsInstallPermission:
+        return [
+          message(
+            'Na próxima tela, ligue "Permitir desta fonte" e volte ao app. '
+            'O Android só pede isso uma vez.',
+          ),
+          AppButton(
+            label: 'Abrir permissão',
+            expanded: true,
+            onPressed: controller.openInstallSettingsAndRetry,
+          ),
+        ];
+
+      case AppUpdateStage.downloading:
+      case AppUpdateStage.verifying:
+        final downloading = state.stage == AppUpdateStage.downloading;
+        return [
+          Row(
+            children: [
+              Expanded(
+                child: LinearProgressIndicator(
+                  value: downloading ? state.downloadProgress : null,
+                  minHeight: 8,
+                  backgroundColor: mc.brandSoftBg,
+                  borderRadius: AppRadii.pillBorder,
+                  semanticsLabel: _title(state),
+                ),
+              ),
+              if (downloading) ...[
+                const SizedBox(width: 12),
+                Text(
+                  '${(state.downloadProgress * 100).round()}%',
+                  style: context.mcText.labelLarge?.copyWith(
+                    color: mc.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 20),
+          AppButton(
+            label: 'Continuar usando o app',
+            variant: AppButtonVariant.softPill,
+            expanded: true,
+            onPressed: () {
+              controller.setMinimized(true);
+              Navigator.of(context, rootNavigator: true).pop();
+            },
+          ),
+          if (downloading)
+            _SheetTextButton(
+              label: 'Cancelar download',
+              onPressed: controller.cancelDownload,
+            ),
+        ];
+
+      case AppUpdateStage.error:
+        return [
+          if (state.errorMessage != null)
+            message(state.errorMessage!, color: mc.alertWarningText),
+          AppButton(
+            label: 'Tentar de novo',
+            expanded: true,
+            onPressed: release != null
+                ? controller.startDownloadAndInstall
+                : () => controller.checkForUpdates(),
+          ),
+          if (release != null)
+            _SheetTextButton(
+              label: 'Baixar pelo site',
+              onPressed: () {
+                final uri = Uri.tryParse(release.releasePageUrl);
+                if (uri != null) {
+                  launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
+        ];
+
+      default:
+        final ready = state.stage == AppUpdateStage.readyToInstall;
+        return [
+          if (state.statusMessage != null &&
+              state.stage != AppUpdateStage.installing &&
+              state.stage != AppUpdateStage.checking)
+            message(state.statusMessage!),
+          AppButton(
+            label: release == null
+                ? 'Verificar'
+                : ready || state.stage == AppUpdateStage.installing
+                    ? 'Instalar'
+                    : 'Atualizar',
+            loading: state.isBusy,
+            expanded: true,
+            onPressed: state.isBusy
+                ? null
+                : release == null
+                    ? () => controller.checkForUpdates()
+                    : ready
+                        ? controller.installDownloadedApk
+                        : controller.startDownloadAndInstall,
+          ),
+        ];
+    }
+  }
+}
+
+/// Novidades recolhidas: ocupam uma linha ate o usuario pedir para ver.
+class _ReleaseNotes extends StatefulWidget {
+  const _ReleaseNotes({required this.notes});
+
+  final String notes;
+
+  @override
+  State<_ReleaseNotes> createState() => _ReleaseNotesState();
+}
+
+class _ReleaseNotesState extends State<_ReleaseNotes> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final mc = context.mcColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Novidades',
+                    style: context.mcText.labelLarge?.copyWith(
+                      color: mc.brandSoftText,
+                    ),
+                  ),
+                  Icon(
+                    _open
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: mc.brandSoftText,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          Text(
+            widget.notes,
+            style: context.mcText.bodyMedium?.copyWith(
+              color: mc.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SheetTextButton extends StatelessWidget {
+  const _SheetTextButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: context.mcColors.textSecondary,
+            minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget),
+            textStyle: context.mcText.labelLarge,
+          ),
+          onPressed: onPressed,
+          child: Text(label),
+        ),
+      );
 }
 
 /// Banner discreto exibido no topo do painel Hoje somente quando existe
@@ -340,17 +349,19 @@ class AppUpdateAvailableBanner extends ConsumerWidget {
     final isVerifying = state.stage == AppUpdateStage.verifying;
     final isReady = state.stage == AppUpdateStage.readyToInstall;
     final titleText = isReady
-        ? 'Atualização ${release.tagName} pronta para instalar'
+        ? 'Atualização pronta'
         : isDownloading
-            ? 'Baixando ${release.tagName} (${(state.downloadProgress * 100).round()}%)'
+            ? 'Baixando atualização'
             : isVerifying
-                ? 'Verificando ${release.tagName} (SHA-256)...'
-                : 'Atualização ${release.tagName} disponível';
+                ? 'Conferindo o arquivo'
+                : 'Nova versão ${release.version}';
     final subtitleText = isReady
-        ? 'Download concluído! Toque para abrir o instalador do Android.'
+        ? 'Toque para instalar'
         : isDownloading
-            ? 'Baixando em segundo plano — toque para acompanhar.'
-            : 'Toque para baixar e atualizar direto pelo aplicativo (atual: v${state.installedVersion}).';
+            ? '${(state.downloadProgress * 100).round()}%'
+            : isVerifying
+                ? 'Falta pouco'
+                : 'Toque para atualizar';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -481,7 +492,7 @@ class AppUpdateFloatingPill extends ConsumerWidget {
   }
 }
 
-/// Card de versao e autoatualizacao exibido em Mais / Conta / Preferencias.
+/// Card de versao exibido em Mais / Conta / Preferencias: versao e uma acao.
 class AppUpdateHubCard extends ConsumerWidget {
   const AppUpdateHubCard({super.key});
 
@@ -491,76 +502,75 @@ class AppUpdateHubCard extends ConsumerWidget {
     final state = ref.watch(appUpdateControllerProvider);
     final controller = ref.read(appUpdateControllerProvider.notifier);
     final release = state.availableRelease;
+    final inProgress = state.stage == AppUpdateStage.downloading ||
+        state.stage == AppUpdateStage.verifying;
+    final hasError = state.errorMessage != null;
+    final detail = state.errorMessage ??
+        (release != null
+            ? 'Você usa a ${state.installedVersion}'
+            : state.statusMessage);
+
+    // Com letra grande, o botao vai para baixo para nao espremer o texto.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final texts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          release != null
+              ? 'Nova versão ${release.version}'
+              : 'Versão ${state.installedVersion}',
+          style: context.mcText.titleSmall?.copyWith(
+            color: mc.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        if (detail != null)
+          Text(
+            detail,
+            style: context.mcText.bodySmall?.copyWith(
+              color: hasError ? mc.alertWarningText : mc.textSecondary,
+            ),
+          ),
+      ],
+    );
+    final button = AppButton(
+      label: release == null
+          ? 'Verificar'
+          : inProgress
+              ? 'Acompanhar'
+              : 'Atualizar',
+      expanded: stacked,
+      loading: state.stage == AppUpdateStage.checking,
+      variant: release != null
+          ? AppButtonVariant.primary
+          : AppButtonVariant.softPill,
+      onPressed: () async {
+        if (release == null) {
+          await controller.checkForUpdates();
+          if (!context.mounted ||
+              !ref.read(appUpdateControllerProvider).hasUpdate) {
+            return;
+          }
+        }
+        if (context.mounted) await AppUpdateSheet.show(context);
+      },
+    );
 
     return AppCard(
       highlighted: state.hasUpdate,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppCardTopline(
-            label: 'Versão e Atualização',
-            leading: const AppIcon(AppIconName.download, size: 16),
-            trailing: AppStatusBadge(
-              label: release != null
-                  ? 'Nova ${release.tagName}'
-                  : 'v${state.installedVersion}',
-              tone: release != null ? AppBadgeTone.brand : AppBadgeTone.neutral,
+      child: stacked
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [texts, const SizedBox(height: 12), button],
+            )
+          : Row(
+              children: [
+                Expanded(child: texts),
+                const SizedBox(width: 12),
+                button,
+              ],
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            release != null
-                ? 'A versão ${release.tagName} já está pronta para baixar e instalar direto por aqui, sem abrir o navegador.'
-                : (state.statusMessage ??
-                    'Versão instalada: v${state.installedVersion}. Confira quando quiser se há um APK novo no GitHub.'),
-            style: context.mcText.bodySmall?.copyWith(
-              color: mc.textSecondary,
-            ),
-          ),
-          if (state.errorMessage != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              state.errorMessage!,
-              style: context.mcText.bodySmall?.copyWith(
-                color: mc.alertWarningText,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  label: release != null
-                      ? 'Atualizar (${release.tagName})'
-                      : 'Verificar atualizações',
-                  icon: release != null
-                      ? AppIconName.download
-                      : AppIconName.refresh,
-                  loading: state.stage == AppUpdateStage.checking,
-                  variant: release != null
-                      ? AppButtonVariant.primary
-                      : AppButtonVariant.softPill,
-                  expanded: true,
-                  onPressed: state.isBusy
-                      ? null
-                      : () async {
-                          if (release != null) {
-                            await AppUpdateSheet.show(context);
-                          } else {
-                            await controller.checkForUpdates();
-                            if (!context.mounted) return;
-                            if (ref.read(appUpdateControllerProvider).hasUpdate) {
-                              await AppUpdateSheet.show(context);
-                            }
-                          }
-                        },
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

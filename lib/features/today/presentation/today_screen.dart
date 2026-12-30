@@ -34,7 +34,7 @@ import '../../auth/presentation/auth_controller.dart';
 /// 2. Banner estruturado de alerta oficial INMET / estado calmo (`--calm`);
 /// 3. Bento Grid: Irrigacao + timeline, Pulverizacao 7d + chips, 24h curva verde
 ///    + pilula vitral `% | mm`, 7d barras termicas, Vento com Bussola, Estacao
-///    INMET, ANA HidroWeb, Umidade circular, Pressao circular, UV espectro,
+///    Umidade circular, Pressao circular, UV espectro,
 ///    Precipitacao/Sensacao/Visibilidade, Fase da Lua e "Validar condicao no campo".
 class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
@@ -421,7 +421,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  // 5-6. Vento com Bussola + Estacao INMET ES / ANA HidroWeb
+                  // 5. Vento com Bussola
                   AdaptiveBentoGrid(
                     items: [
                       AdaptiveBentoItem(
@@ -430,16 +430,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           metricUnits: prefs.metricUnits,
                         ),
                       ),
-                      AdaptiveBentoItem(
-                        child: _StationTelemetryCard(
-                          snapshot: snapshot,
-                          metricUnits: prefs.metricUnits,
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  // 7. Gauges compactos: Umidade, Pressao, UV, Chuva/Sensacao/Visib.
+                  // 6. Gauges compactos: Umidade, Pressao, UV, Chuva/Sensacao/Visib.
                   _CompactTelemetryRow(
                     snapshot: snapshot,
                     metricUnits: prefs.metricUnits,
@@ -642,7 +636,7 @@ class _IrrigationBentoCard extends StatelessWidget {
     final isIndeterminate = selectedDay?.isIndeterminate ?? irr.isIndeterminate;
 
     final rainMmVal = selectedDay?.rainMm ?? 0;
-    final rainProbVal = selectedDay?.rainProbPct ?? 0;
+    final rainProbVal = selectedDay?.rainProbPct;
     final windVal = selectedDay?.windKmh ?? 0;
     final gustVal = selectedDay?.windGustKmh;
     final vpdVal = selectedDay?.vpdKpa ?? 0;
@@ -893,11 +887,11 @@ class _IrrigationBentoCard extends StatelessWidget {
               _MetricCellData(
                 label: 'Chuva',
                 value:
-                    '${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} · $rainProbVal%',
+                    '${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)}${rainProbVal == null ? '' : ' · $rainProbVal%'}',
                 infoTitle: 'Chuva prevista no dia',
                 infoBody: selectedDay?.rainRangeLabel != null
-                    ? 'Acúmulo mediano previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} ($rainProbVal% de chance; ${selectedDay!.rainRangeLabel}).'
-                    : 'Acúmulo previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} com $rainProbVal% de probabilidade.',
+                    ? 'Acúmulo mediano previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)} (${rainProbVal == null ? '' : '$rainProbVal% de chance; '}${selectedDay!.rainRangeLabel}).'
+                    : 'Acúmulo previsto de ${UnitConverter.formatRain(rainMmVal, metricUnits: metricUnits)}${rainProbVal == null ? '' : ' com $rainProbVal% de probabilidade'}.',
               ),
               _MetricCellData(
                 label: 'Vento',
@@ -1577,19 +1571,16 @@ class _HourlyForecastBentoCard extends StatelessWidget {
                                       hColor = context.isDarkMode
                                           ? const Color(0xFFC084FC)
                                           : const Color(0xFF7C3AED);
-                                    } else if (s.rainProbPct >= 50 ||
-                                        s.rainMm >= 0.4 ||
-                                        (s.weatherCode >= 51 && s.weatherCode <= 86)) {
+                                    } else if (s.weatherCode >= 51 && s.weatherCode <= 86) {
                                       hIcon = AppIconName.cloudRain;
                                       hColor = mc.infoText;
                                     } else if (s.weatherCode == 45 || s.weatherCode == 48) {
                                       hIcon = AppIconName.fog;
                                       hColor = mc.textSecondary;
-                                    } else if (s.weatherCode == 3 || s.cloudCoverPct >= 75) {
+                                    } else if (s.weatherCode == 3) {
                                       hIcon = AppIconName.cloud;
                                       hColor = mc.textSecondary;
-                                    } else if (s.weatherCode == 0 ||
-                                        (s.cloudCoverPct >= 0 && s.cloudCoverPct < 25 && s.weatherCode <= 1)) {
+                                    } else if (s.weatherCode <= 1) {
                                       hIcon = s.isNight ? AppIconName.moon : AppIconName.sun;
                                       hColor = s.isNight
                                           ? const Color(0xFF93C5FD)
@@ -1722,9 +1713,12 @@ class _DailyForecastBentoCard extends StatelessWidget {
                 final condLabel = d.conditionLabel.isNotEmpty
                     ? d.conditionLabel
                     : visual.fallbackLabel;
-                final tooltipMsg = d.rainSumMm >= 0.4
-                    ? '$condLabel · ${d.rainProbPct}% (${UnitConverter.formatRain(d.rainSumMm, metricUnits: metricUnits)})'
-                    : '$condLabel · ${d.rainProbPct}% chuva';
+                final rainProb = d.rainProbPct;
+                final tooltipMsg = rainProb == null
+                    ? '$condLabel · ${UnitConverter.formatRain(d.rainSumMm, metricUnits: metricUnits)}'
+                    : d.rainSumMm >= 0.4
+                    ? '$condLabel · $rainProb% (${UnitConverter.formatRain(d.rainSumMm, metricUnits: metricUnits)})'
+                    : '$condLabel · $rainProb% chuva';
 
                 return Tooltip(
                   message: tooltipMsg,
@@ -1761,9 +1755,9 @@ class _DailyForecastBentoCard extends StatelessWidget {
                         SizedBox(
                           width: 34,
                           child: Text(
-                            '${d.rainProbPct}%',
+                            rainProb == null ? '–' : '$rainProb%',
                             style: context.mcText.labelSmall?.copyWith(
-                              color: d.rainProbPct >= 40
+                              color: (rainProb ?? 0) >= 40
                                   ? mc.infoText
                                   : mc.textSecondary,
                               fontWeight: FontWeight.w600,
@@ -2068,73 +2062,6 @@ class _WindCompassCardState extends ConsumerState<_WindCompassCard>
   }
 }
 
-class _StationTelemetryCard extends StatelessWidget {
-  const _StationTelemetryCard({
-    required this.snapshot,
-    required this.metricUnits,
-  });
-
-  final IntegratedWeatherSnapshot snapshot;
-  final bool metricUnits;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    final st = snapshot.inmetStation;
-    final ana = snapshot.anaHydro;
-
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppCardTopline(
-            label: 'Estação INMET · ${st.stationCode}',
-            leading: const AppIcon(AppIconName.location, size: 16),
-            trailing: AppStatusBadge(
-              label:
-                  UnitConverter.formatDistance(st.distanceKm, metricUnits: metricUnits),
-              tone: AppBadgeTone.neutral,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            st.stationName,
-            style: context.mcText.titleMedium?.copyWith(color: mc.textPrimary),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 14,
-            runSpacing: 8,
-            children: [
-              _MiniFactor(
-                label: 'Temp./UR',
-                value:
-                    '${UnitConverter.formatTemp(st.temperatureC, metricUnits: metricUnits)} · ${st.humidityPct}%',
-              ),
-              _MiniFactor(
-                label: 'Orvalho',
-                value: UnitConverter.formatTemp(
-                  st.dewPointC,
-                  metricUnits: metricUnits,
-                ),
-              ),
-              _MiniFactor(
-                label: 'ANA · ${ana.riverName}',
-                value: '${ana.riverLevelCm} cm (${ana.hydroStatus})',
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Referências regionais calibradas localmente.',
-            style: context.mcText.labelSmall?.copyWith(color: mc.textMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _CompactTelemetryRow extends StatelessWidget {
   const _CompactTelemetryRow({
     required this.snapshot,
@@ -2147,6 +2074,8 @@ class _CompactTelemetryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mc = context.mcColors;
+    final pressureHpa = snapshot.pressureHpa;
+    final uvIndex = snapshot.uvIndex;
     final humidityCard = AppCard(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -2180,14 +2109,18 @@ class _CompactTelemetryRow extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           CircularMetricGauge(
-            fraction: ((snapshot.pressureHpa - 980) / 60).clamp(0, 1),
-            valueLabel: '${snapshot.pressureHpa}',
+            fraction: pressureHpa == null
+                ? 0
+                : ((pressureHpa - 980) / 60).clamp(0, 1),
+            valueLabel: pressureHpa?.toString() ?? '–',
             unitLabel: 'hPa',
             accentColor: mc.brandPrimary,
           ),
           const SizedBox(height: 6),
           Text(
-            snapshot.pressureHpa < 1008 ? 'Baixa' : 'Estável',
+            pressureHpa == null
+                ? 'Sem dado'
+                : (pressureHpa < 1008 ? 'Baixa' : 'Estável'),
             style: context.mcText.labelSmall?.copyWith(color: mc.textSecondary),
           ),
         ],
@@ -2205,19 +2138,25 @@ class _CompactTelemetryRow extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            '${snapshot.uvIndex}',
+            uvIndex?.toString() ?? '–',
             style: context.mcText.headlineMedium?.copyWith(
               color: mc.textPrimary,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 8),
-          UvSpectrumBar(uvIndex: snapshot.uvIndex),
-          const SizedBox(height: 6),
+          if (uvIndex != null) ...[
+            UvSpectrumBar(uvIndex: uvIndex),
+            const SizedBox(height: 6),
+          ],
           Text(
-            snapshot.uvIndex >= 8
-                ? 'Muito alto'
-                : (snapshot.uvIndex >= 6 ? 'Alto' : 'Moderado'),
+            switch (uvIndex) {
+              null => 'Sem dado',
+              >= 8 => 'Muito alto',
+              >= 6 => 'Alto',
+              >= 3 => 'Moderado',
+              _ => 'Baixo',
+            },
             style: context.mcText.labelSmall?.copyWith(color: mc.textSecondary),
           ),
         ],
@@ -2469,38 +2408,6 @@ class _StatLine extends StatelessWidget {
               color: mc.textPrimary,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MiniFactor extends StatelessWidget {
-  const _MiniFactor({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final mc = context.mcColors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: context.mcText.labelSmall?.copyWith(
-            fontSize: 10.5,
-            color: mc.textMuted,
-          ),
-        ),
-        Text(
-          value,
-          style: context.mcText.labelSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: mc.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],
@@ -2777,8 +2684,7 @@ class _HeroWeatherHeader extends ConsumerWidget {
                 },
                 size: 17,
                 color: context.isDarkMode ||
-                        heroPhase == SolarPhase.dusk ||
-                        heroPhase == SolarPhase.night
+                        titleColor == Colors.white
                     ? AppColors.darkAlertWarningText
                     : const Color(0xFFB45309),
               ),

@@ -116,42 +116,6 @@ IntegratedWeatherSnapshot _buildTestSnapshot({
             rangeWidthPct: 65,
           ),
         ],
-    inmetStation: const InmetStationTelemetry(
-      stationCode: 'A612',
-      stationName: 'Vitória',
-      municipality: 'Vitória',
-      uf: 'ES',
-      latitude: -20.31,
-      longitude: -40.31,
-      distanceKm: 5,
-      temperatureC: 26,
-      humidityPct: 62,
-      dewPointC: 18,
-      pressureHpa: 1014,
-      windSpeedKmh: 8,
-      windGustKmh: 12,
-      windDirectionDeg: 90,
-      solarRadiationKj: 1200,
-      rainLastHourMm: 0,
-      rain24hMm: 0,
-      measuredAt: 'agora',
-    ),
-    nearbyStations: const [],
-    anaHydro: const AnaHydroStationTelemetry(
-      stationCode: '56990805',
-      stationName: 'Vitória',
-      riverName: 'Santa Maria',
-      basinName: 'Litoral ES',
-      municipality: 'Vitória',
-      uf: 'ES',
-      riverLevelCm: 120,
-      alertLevelCm: 350,
-      flowRateM3s: 18.4,
-      accumulatedRain24hMm: 0,
-      accumulatedRain72hMm: 2,
-      hydroStatus: 'Normal',
-      measuredAt: 'agora',
-    ),
     embrapa: const EmbrapaAgritempoTelemetry(
       et0PenmanMm: 4.5,
       waterBalanceMm: -3.0,
@@ -370,9 +334,10 @@ void main() {
       );
     });
 
-    test('WidgetVisualStyle usa Tradicional como padrao e preserva round-trip (v2.22.1)', () {
-      expect(WidgetVisualStyle.fromStorage(null), WidgetVisualStyle.traditional);
-      expect(WidgetVisualStyle.fromStorage('desconhecido'), WidgetVisualStyle.traditional);
+    test('WidgetVisualStyle usa o ceu do app como padrao e preserva round-trip', () {
+      expect(WidgetVisualStyle.fromStorage(null), WidgetVisualStyle.atmospheric);
+      expect(WidgetVisualStyle.fromStorage('desconhecido'), WidgetVisualStyle.atmospheric);
+      expect(WidgetVisualStyle.fromStorage('traditional'), WidgetVisualStyle.traditional);
       expect(WidgetVisualStyle.fromStorage('atmospheric'), WidgetVisualStyle.atmospheric);
       expect(WidgetVisualStyle.fromStorage('neutral'), WidgetVisualStyle.neutral);
       for (final style in WidgetVisualStyle.values) {
@@ -473,9 +438,6 @@ void main() {
         lowTempC: base.lowTempC,
         hourlySlots: base.hourlySlots,
         daily: base.daily,
-        inmetStation: base.inmetStation,
-        nearbyStations: base.nearbyStations,
-        anaHydro: base.anaHydro,
         embrapa: base.embrapa,
         triangulation: base.triangulation,
         officialAlerts: [alert],
@@ -598,9 +560,6 @@ void main() {
             lowTempC: base.lowTempC,
             hourlySlots: base.hourlySlots,
             daily: base.daily,
-            inmetStation: base.inmetStation,
-            nearbyStations: base.nearbyStations,
-            anaHydro: base.anaHydro,
             embrapa: base.embrapa,
             triangulation: base.triangulation,
             officialAlerts: [a],

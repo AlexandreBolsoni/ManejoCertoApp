@@ -6,6 +6,7 @@ import 'package:manejo_certo/core/home_widget/home_widget_bridge.dart';
 import 'package:manejo_certo/core/home_widget/widget_deep_link.dart';
 import 'package:manejo_certo/core/home_widget/widget_snapshot.dart';
 import 'package:manejo_certo/core/network/cached_resource.dart';
+import 'package:manejo_certo/core/theme/weather_atmosphere.dart';
 import 'package:manejo_certo/data/models/alert_models.dart';
 import 'package:manejo_certo/data/models/market_models.dart';
 import 'package:manejo_certo/data/models/weather_models.dart';
@@ -98,42 +99,6 @@ IntegratedWeatherSnapshot _buildSampleWeather({
     lowTempC: 20,
     hourlySlots: const [],
     daily: const [],
-    inmetStation: const InmetStationTelemetry(
-      stationCode: 'A612',
-      stationName: 'Vitoria',
-      municipality: 'Vitoria',
-      uf: 'ES',
-      latitude: -20.27,
-      longitude: -40.3,
-      distanceKm: 5,
-      temperatureC: 26,
-      humidityPct: 62,
-      dewPointC: 18,
-      pressureHpa: 1014,
-      windSpeedKmh: 8,
-      windGustKmh: 12,
-      windDirectionDeg: 120,
-      solarRadiationKj: 1400,
-      rainLastHourMm: 0,
-      rain24hMm: 0,
-      measuredAt: '2026-12-19T17:00:00Z',
-    ),
-    nearbyStations: const [],
-    anaHydro: const AnaHydroStationTelemetry(
-      stationCode: '000',
-      stationName: 'Rio teste',
-      riverName: 'Rio',
-      basinName: 'Bacia',
-      municipality: 'Vitoria',
-      uf: 'ES',
-      riverLevelCm: 100,
-      alertLevelCm: 250,
-      flowRateM3s: 12,
-      accumulatedRain24hMm: 0,
-      accumulatedRain72hMm: 0,
-      hydroStatus: 'Normal',
-      measuredAt: '2026-12-19T17:00:00Z',
-    ),
     embrapa: const EmbrapaAgritempoTelemetry(
       et0PenmanMm: 3.4,
       waterBalanceMm: 5,
@@ -426,7 +391,6 @@ void main() {
           ),
         ],
         exteriorQuotes: [],
-        ceasaItems: [],
         liveFxSynced: true,
         liveAgroSynced: true,
         usdToBrlRate: 5.82,
@@ -520,5 +484,36 @@ void main() {
       expect(loggedOut?.status, WidgetSnapshotStatus.loggedOut);
       expect(loggedOut?.tempDisplay, '--');
     });
+
+    test('grava estilo e movimento do ceu e so redesenha quando mudam', () async {
+      final adapter = _FakeHomeWidgetAdapter();
+      addTearDown(adapter.dispose);
+      final bridge = HomeWidgetBridge(adapter: adapter, isAndroidOverride: true);
+
+      await bridge.saveWidgetStyle(WidgetVisualStyle.atmospheric);
+      await bridge.saveWidgetMotion(WidgetSkyMotion.off);
+      expect(adapter.storage[HomeWidgetBridge.widgetStyleStorageKey], 'atmospheric');
+      expect(adapter.storage[HomeWidgetBridge.widgetMotionStorageKey], 'off');
+      expect(adapter.updatedProviders.length, HomeWidgetBridge.allAndroidProviders.length * 2);
+
+      adapter.updatedProviders.clear();
+      await bridge.saveWidgetMotion(WidgetSkyMotion.off);
+      expect(adapter.updatedProviders, isEmpty);
+
+      await bridge.saveWidgetMotion(WidgetSkyMotion.always);
+      expect(adapter.updatedProviders, HomeWidgetBridge.allAndroidProviders);
+    });
+  });
+
+  test('movimento do ceu nos widgets segue as Preferencias', () {
+    WidgetSkyMotion motion(AnimationComfortMode mode, {bool ignore = false}) => WidgetSkyMotion.of(
+      AtmosphereAccessibilitySettings(comfortMode: mode, ignoreOsReducedMotion: ignore),
+    );
+    expect(motion(AnimationComfortMode.staticOnly), WidgetSkyMotion.off);
+    expect(motion(AnimationComfortMode.staticOnly, ignore: true), WidgetSkyMotion.off);
+    for (final mode in AnimationComfortMode.values.where((m) => m != AnimationComfortMode.staticOnly)) {
+      expect(motion(mode), WidgetSkyMotion.system);
+      expect(motion(mode, ignore: true), WidgetSkyMotion.always);
+    }
   });
 }

@@ -208,7 +208,7 @@ class DevicePreferencesRepository {
     try {
       final row =
           await _db.preferencesDao.getEntry(_scope, _widgetVisualStyleKey);
-      if (row == null) return WidgetVisualStyle.traditional;
+      if (row == null) return WidgetVisualStyle.atmospheric;
       final decoded = jsonDecode(row.valueJson);
       return WidgetVisualStyle.fromStorage(decoded is String ? decoded : null);
     } catch (e) {
@@ -217,7 +217,7 @@ class DevicePreferencesRepository {
         'Falha ao ler estilo visual dos widgets',
         error: e,
       );
-      return WidgetVisualStyle.traditional;
+      return WidgetVisualStyle.atmospheric;
     }
   }
 
@@ -250,13 +250,20 @@ class AtmosphereAccessibilityController
       disableLightningFlashes: disableFlashes,
       ignoreOsReducedMotion: ignoreOs,
     );
+    await _syncWidgets();
   }
+
+  /// Os widgets da tela inicial seguem a mesma escolha de movimento.
+  Future<void> _syncWidgets() => ref
+      .read(homeWidgetBridgeProvider)
+      .saveWidgetMotion(WidgetSkyMotion.of(state));
 
   Future<void> setComfortMode(AnimationComfortMode mode) async {
     state = state.copyWith(comfortMode: mode);
     await ref
         .read(devicePreferencesRepositoryProvider)
         .saveAnimationComfortMode(mode);
+    await _syncWidgets();
   }
 
   Future<void> setDisableLightningFlashes(bool disabled) async {
@@ -271,6 +278,7 @@ class AtmosphereAccessibilityController
     await ref
         .read(devicePreferencesRepositoryProvider)
         .saveIgnoreOsReducedMotion(ignore);
+    await _syncWidgets();
   }
 }
 
@@ -284,7 +292,7 @@ class WidgetVisualStyleController extends Notifier<WidgetVisualStyle> {
   @override
   WidgetVisualStyle build() {
     Future.microtask(_hydrate);
-    return WidgetVisualStyle.traditional;
+    return WidgetVisualStyle.atmospheric;
   }
 
   Future<void> _hydrate() async {

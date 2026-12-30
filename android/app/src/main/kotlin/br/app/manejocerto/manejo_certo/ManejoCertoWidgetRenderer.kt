@@ -9,32 +9,42 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import org.json.JSONObject
 
 /**
- * Renderizador compartilhado e responsivo dos widgets Android do Manejo Certo (v2.18).
+ * Renderizador dos sete widgets Android do Manejo Certo.
  *
- * - Cenas climaticas dinamicas em XML (`widget_scene_*`) acompanhando condicao e hora.
- * - Responsividade sem corte ao encolher (`OPTION_APPWIDGET_SIZES` na API 31+ e fallback
- *   usando dimensoes reais em APIs anteriores), ocultando faixas opcionais via `View.GONE`.
- * - Suporte aos presets padrao (2x2, 4x2, 5x2, 4x3) + dedicados (Proximas Horas, Mercado)
- *   + Carrossel interativo com botoes `‹` / `›` persistindo a pagina por `appWidgetId`.
+ * - Fundo com o mesmo ceu do aplicativo: tres momentos por clima, alternados pelo
+ *   proprio launcher (`ViewFlipper`), sem acordar o app.
+ * - Cada tamanho informado pelo launcher recebe seu proprio arranjo, escondendo o que
+ *   nao cabe em vez de cortar texto.
+ * - No widget de tres abas (Clima | Horas | Mercado), a aba fica salva por `appWidgetId`.
  */
 object ManejoCertoWidgetRenderer {
     private const val SNAPSHOT_KEY = "mc_widget_snapshot_v1"
     private const val MARKET_SNAPSHOT_KEY = "mc_widget_market_v1"
     private const val WIDGET_STYLE_KEY = "mc_widget_style_v1"
+    private const val WIDGET_MOTION_KEY = "mc_widget_motion_v1"
     private const val CAROUSEL_PAGE_PREFIX = "mc_widget_carousel_page_"
 
     private const val STYLE_TRADITIONAL = "traditional"
     private const val STYLE_ATMOSPHERIC = "atmospheric"
     private const val STYLE_NEUTRAL = "neutral"
+
+    private const val MOTION_SYSTEM = "system"
+    private const val MOTION_ALWAYS = "always"
+    private const val MOTION_OFF = "off"
 
     const val ACTION_CAROUSEL_PREV = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_PREV"
     const val ACTION_CAROUSEL_NEXT = "br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_NEXT"
@@ -47,19 +57,151 @@ object ManejoCertoWidgetRenderer {
     private const val DEFAULT_ALERTS_URI = "manejocerto://widget/alertas"
     private const val DEFAULT_MARKET_URI = "manejocerto://widget/mercado"
 
-    private val CAROUSEL_TITLES = arrayOf(
-        "Clima e Semana",
-        "Próximas horas",
-        "Mercado agrícola",
-    )
+    private val CAROUSEL_TITLES = arrayOf("Clima", "Horas", "Mercado")
 
     private val DEFAULT_MARKET_LABELS = arrayOf("Dólar", "Café", "Soja", "Milho")
 
     private val COLOR_WHITE = Color.parseColor("#FFFFFF")
-    private val COLOR_SOFT_LIGHT = Color.parseColor("#E2E8F0")
-    private val COLOR_GOOD = Color.parseColor("#4ADE80")
-    private val COLOR_CAUTION = Color.parseColor("#FCD34D")
-    private val COLOR_ALERT = Color.parseColor("#FCA5A5")
+    private val COLOR_SOFT = Color.parseColor("#D9FFFFFF")
+    private val COLOR_GOOD = Color.parseColor("#8FF0B2")
+    private val COLOR_CAUTION = Color.parseColor("#FFE08A")
+    private val COLOR_ALERT = Color.parseColor("#FFC2B8")
+
+    private class StripIds(
+        val labels: IntArray,
+        val icons: IntArray,
+        val temps: IntArray,
+        val rains: IntArray = IntArray(0),
+    )
+
+    private class QuoteIds(val labels: IntArray, val prices: IntArray, val changes: IntArray)
+
+    private val NO_FRAMES = IntArray(0)
+    private val SKY_FRAMES = intArrayOf(R.id.widget_sky_0, R.id.widget_sky_1, R.id.widget_sky_2)
+    private val CAROUSEL_PAGES = intArrayOf(R.id.page_weather, R.id.page_hourly, R.id.page_market)
+    private val CAROUSEL_TABS = intArrayOf(R.id.carousel_tab_0, R.id.carousel_tab_1, R.id.carousel_tab_2)
+
+    private val WEEKLY_CAROUSEL = StripIds(
+        labels = intArrayOf(
+            R.id.cw_0_label,
+            R.id.cw_1_label,
+            R.id.cw_2_label,
+            R.id.cw_3_label,
+            R.id.cw_4_label,
+        ),
+        icons = intArrayOf(
+            R.id.cw_0_icon,
+            R.id.cw_1_icon,
+            R.id.cw_2_icon,
+            R.id.cw_3_icon,
+            R.id.cw_4_icon,
+        ),
+        temps = intArrayOf(
+            R.id.cw_0_temp,
+            R.id.cw_1_temp,
+            R.id.cw_2_temp,
+            R.id.cw_3_temp,
+            R.id.cw_4_temp,
+        ),
+    )
+
+    private val WEEKLY_LARGE = StripIds(
+        labels = intArrayOf(
+            R.id.w_day_0_label,
+            R.id.w_day_1_label,
+            R.id.w_day_2_label,
+            R.id.w_day_3_label,
+            R.id.w_day_4_label,
+        ),
+        icons = intArrayOf(
+            R.id.w_day_0_icon,
+            R.id.w_day_1_icon,
+            R.id.w_day_2_icon,
+            R.id.w_day_3_icon,
+            R.id.w_day_4_icon,
+        ),
+        temps = intArrayOf(
+            R.id.w_day_0_temp,
+            R.id.w_day_1_temp,
+            R.id.w_day_2_temp,
+            R.id.w_day_3_temp,
+            R.id.w_day_4_temp,
+        ),
+    )
+
+    private val HOURLY = StripIds(
+        labels = intArrayOf(
+            R.id.h_0_label,
+            R.id.h_1_label,
+            R.id.h_2_label,
+            R.id.h_3_label,
+            R.id.h_4_label,
+        ),
+        icons = intArrayOf(
+            R.id.h_0_icon,
+            R.id.h_1_icon,
+            R.id.h_2_icon,
+            R.id.h_3_icon,
+            R.id.h_4_icon,
+        ),
+        temps = intArrayOf(
+            R.id.h_0_temp,
+            R.id.h_1_temp,
+            R.id.h_2_temp,
+            R.id.h_3_temp,
+            R.id.h_4_temp,
+        ),
+        rains = intArrayOf(
+            R.id.h_0_rain,
+            R.id.h_1_rain,
+            R.id.h_2_rain,
+            R.id.h_3_rain,
+            R.id.h_4_rain,
+        ),
+    )
+
+    private val HOURLY_CAROUSEL = StripIds(
+        labels = intArrayOf(
+            R.id.ch_0_label,
+            R.id.ch_1_label,
+            R.id.ch_2_label,
+            R.id.ch_3_label,
+            R.id.ch_4_label,
+        ),
+        icons = intArrayOf(
+            R.id.ch_0_icon,
+            R.id.ch_1_icon,
+            R.id.ch_2_icon,
+            R.id.ch_3_icon,
+            R.id.ch_4_icon,
+        ),
+        temps = intArrayOf(
+            R.id.ch_0_temp,
+            R.id.ch_1_temp,
+            R.id.ch_2_temp,
+            R.id.ch_3_temp,
+            R.id.ch_4_temp,
+        ),
+        rains = intArrayOf(
+            R.id.ch_0_rain,
+            R.id.ch_1_rain,
+            R.id.ch_2_rain,
+            R.id.ch_3_rain,
+            R.id.ch_4_rain,
+        ),
+    )
+
+    private val MARKET = QuoteIds(
+        labels = intArrayOf(R.id.m_0_label, R.id.m_1_label, R.id.m_2_label, R.id.m_3_label),
+        prices = intArrayOf(R.id.m_0_price, R.id.m_1_price, R.id.m_2_price, R.id.m_3_price),
+        changes = intArrayOf(R.id.m_0_change, R.id.m_1_change, R.id.m_2_change, R.id.m_3_change),
+    )
+
+    private val MARKET_CAROUSEL = QuoteIds(
+        labels = intArrayOf(R.id.cmk_0_label, R.id.cmk_1_label, R.id.cmk_2_label, R.id.cmk_3_label),
+        prices = intArrayOf(R.id.cmk_0_price, R.id.cmk_1_price, R.id.cmk_2_price, R.id.cmk_3_price),
+        changes = intArrayOf(R.id.cmk_0_change, R.id.cmk_1_change, R.id.cmk_2_change, R.id.cmk_3_change),
+    )
 
     enum class PresetLayout {
         COMPACT_2X2,
@@ -80,7 +222,7 @@ object ManejoCertoWidgetRenderer {
         defaultPreset: PresetLayout,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
@@ -90,7 +232,7 @@ object ManejoCertoWidgetRenderer {
                     heightDp = heightDp,
                     defaultPreset = defaultPreset,
                     snapshot = snapshot,
-                    visualStyle = visualStyle,
+                    look = look,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -106,7 +248,7 @@ object ManejoCertoWidgetRenderer {
         defaultPreset: PresetLayout,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
             buildStandardViews(
                 context = context,
@@ -114,7 +256,7 @@ object ManejoCertoWidgetRenderer {
                 heightDp = heightDp,
                 defaultPreset = defaultPreset,
                 snapshot = snapshot,
-                visualStyle = visualStyle,
+                look = look,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -131,7 +273,7 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildResponsiveRemoteViews(options) { _, heightDp ->
@@ -139,7 +281,7 @@ object ManejoCertoWidgetRenderer {
                     context = context,
                     heightDp = heightDp,
                     snapshot = snapshot,
-                    visualStyle = visualStyle,
+                    look = look,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -154,13 +296,13 @@ object ManejoCertoWidgetRenderer {
         widgetData: SharedPreferences,
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         val views = buildResponsiveRemoteViews(options) { _, heightDp ->
             buildHourlyViews(
                 context = context,
                 heightDp = heightDp,
                 snapshot = snapshot,
-                visualStyle = visualStyle,
+                look = look,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -176,16 +318,19 @@ object ManejoCertoWidgetRenderer {
         appWidgetIds: IntArray,
         widgetData: SharedPreferences,
     ) {
+        val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         for (appWidgetId in appWidgetIds) {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val views = buildResponsiveRemoteViews(options) { _, heightDp ->
+            val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
                 buildMarketViews(
                     context = context,
+                    widthDp = widthDp,
                     heightDp = heightDp,
+                    snapshot = snapshot,
                     market = market,
-                    visualStyle = visualStyle,
+                    look = look,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -199,14 +344,17 @@ object ManejoCertoWidgetRenderer {
         options: Bundle?,
         widgetData: SharedPreferences,
     ) {
+        val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
-        val views = buildResponsiveRemoteViews(options) { _, heightDp ->
+        val look = readLook(context, widgetData)
+        val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
             buildMarketViews(
                 context = context,
+                widthDp = widthDp,
                 heightDp = heightDp,
+                snapshot = snapshot,
                 market = market,
-                visualStyle = visualStyle,
+                look = look,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -224,19 +372,20 @@ object ManejoCertoWidgetRenderer {
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         for (appWidgetId in appWidgetIds) {
             val page = readCarouselPage(widgetData, appWidgetId)
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val views = buildResponsiveRemoteViews(options) { _, heightDp ->
+            val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
                 buildCarouselViews(
                     context = context,
                     appWidgetId = appWidgetId,
                     activePage = page,
+                    widthDp = widthDp,
                     heightDp = heightDp,
                     snapshot = snapshot,
                     market = market,
-                    visualStyle = visualStyle,
+                    look = look,
                 )
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -253,18 +402,19 @@ object ManejoCertoWidgetRenderer {
     ) {
         val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
         val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
-        val visualStyle = readVisualStyle(widgetData)
+        val look = readLook(context, widgetData)
         val page = (forcedPage ?: readCarouselPage(widgetData, appWidgetId))
             .coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
-        val views = buildResponsiveRemoteViews(options) { _, heightDp ->
+        val views = buildResponsiveRemoteViews(options) { widthDp, heightDp ->
             buildCarouselViews(
                 context = context,
                 appWidgetId = appWidgetId,
                 activePage = page,
+                widthDp = widthDp,
                 heightDp = heightDp,
                 snapshot = snapshot,
                 market = market,
-                visualStyle = visualStyle,
+                look = look,
             )
         }
         appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -363,6 +513,15 @@ object ManejoCertoWidgetRenderer {
     // Builders individuais
     // -------------------------------------------------------------------------
 
+    /** Aparencia escolhida nas Preferencias e se o ceu pode se mover agora. */
+    private class WidgetLook(val style: String, val animateSky: Boolean, private val fontScale: Float) {
+        /** Letra grande ocupa mais lugar: compara os limites com a altura que sobra. */
+        fun usableHeight(heightDp: Float, typicalDp: Float): Float =
+            (if (heightDp > 0f) heightDp else typicalDp) / (1f + (fontScale - 1f).coerceAtLeast(0f) * 0.5f)
+
+        fun isNarrow(widthDp: Float): Boolean = widthDp > 0f && widthDp / fontScale < 310f
+    }
+
     private fun resolveStandardLayoutRes(
         widthDp: Float,
         heightDp: Float,
@@ -377,9 +536,10 @@ object ManejoCertoWidgetRenderer {
             }
         }
         return when {
-            widthDp < 215f || heightDp < 95f -> R.layout.widget_compact_2x2
-            heightDp >= 175f && widthDp >= 230f -> R.layout.widget_large_4x3
-            widthDp >= 310f -> R.layout.widget_wide_5x2
+            widthDp < 230f -> R.layout.widget_compact_2x2
+            heightDp >= 216f -> R.layout.widget_large_4x3
+            // Abaixo disso as quatro medidas nao cabem ao lado da temperatura.
+            widthDp >= 560f -> R.layout.widget_wide_5x2
             else -> R.layout.widget_expanded_4x2
         }
     }
@@ -390,302 +550,204 @@ object ManejoCertoWidgetRenderer {
         heightDp: Float,
         defaultPreset: PresetLayout,
         snapshot: WidgetSnapshotPayload,
-        visualStyle: String,
+        look: WidgetLook,
     ): RemoteViews {
         val layoutRes = resolveStandardLayoutRes(widthDp, heightDp, defaultPreset)
         val views = RemoteViews(context.packageName, layoutRes)
-
-        val isReady = snapshot.status == "ready"
-        val isLoggedOut = snapshot.status == "loggedOut"
-        val isStaleOrOffline = snapshot.status == "stale" || snapshot.isOffline
-        val constrainedHeight = heightDp > 0f
+        val isCompact = layoutRes == R.layout.widget_compact_2x2
+        // Altura 0 = o launcher nao informou: usa a tipica de cada tamanho.
+        val height = look.usableHeight(
+            heightDp,
+            typicalDp = if (layoutRes == R.layout.widget_large_4x3) 280f else 180f,
+        )
 
         applyWidgetBackdrop(
             views = views,
-            visualStyle = visualStyle,
+            look = look,
             iconKey = snapshot.conditionIcon,
             solarPhase = snapshot.solarPhase,
-            isMarket = false,
+            scrimRes = if (isCompact) R.drawable.widget_scrim_small else R.drawable.widget_scrim_main,
         )
-
-        // Cabecalho comum a todos os layouts padrao
         views.setTextViewText(R.id.widget_location, snapshot.locationLabel)
-        views.setImageViewResource(
-            R.id.widget_status_dot,
-            if (isReady) R.drawable.widget_dot_active else R.drawable.widget_dot_stale,
-        )
-
-        if (layoutRes != R.layout.widget_compact_2x2) {
-            val pillText = when {
-                isLoggedOut -> "Protegido"
-                snapshot.status == "empty" -> "Sem cache"
-                snapshot.isOffline -> "Offline"
-                isStaleOrOffline -> "Cache"
-                else -> snapshot.sourceLabel.ifEmpty { "Atualizado" }
-            }
-            views.setTextViewText(R.id.widget_source_pill, pillText)
-            views.setInt(
-                R.id.widget_source_pill,
-                "setBackgroundResource",
-                if (isReady) R.drawable.widget_pill_brand else R.drawable.widget_pill_stale,
-            )
-            views.setTextColor(
-                R.id.widget_source_pill,
-                ContextCompat.getColor(
-                    context,
-                    if (isReady) R.color.widget_brand_soft_text else R.color.widget_stale_text,
-                ),
-            )
-        }
-
-        // Bloco climatico principal
-        views.setImageViewResource(R.id.widget_condition_icon, resolveWeatherIcon(snapshot.conditionIcon))
-        views.setTextViewText(R.id.widget_temp, snapshot.tempDisplay)
-        views.setTextViewText(R.id.widget_condition, snapshot.conditionText)
-
-        if (layoutRes != R.layout.widget_compact_2x2) {
-            val showHighLow = snapshot.highLowDisplay.isNotEmpty() &&
-                !(layoutRes == R.layout.widget_expanded_4x2 && constrainedHeight && heightDp < 120f)
-            views.setTextViewText(R.id.widget_high_low, snapshot.highLowDisplay)
-            views.setViewVisibility(R.id.widget_high_low, if (showHighLow) View.VISIBLE else View.GONE)
-
-            views.setTextViewText(R.id.widget_humidity, snapshot.humidityDisplay)
-            views.setTextViewText(R.id.widget_wind, snapshot.windDisplay)
-            views.setTextViewText(R.id.widget_rain, snapshot.rainDisplay)
-            views.setTextViewText(R.id.widget_delta_t, snapshot.deltaTDisplay)
-        }
-
-        // Resumo de manejo e horario real (cores claras sobre cena escura)
-        views.setTextViewText(R.id.widget_summary, snapshot.managementSummary)
-        views.setTextViewText(R.id.widget_updated, snapshot.lastUpdatedLabel)
-
-        val summaryColor = when (snapshot.managementTone) {
-            "alert" -> COLOR_ALERT
-            "caution" -> COLOR_CAUTION
-            "good" -> COLOR_GOOD
-            else -> COLOR_SOFT_LIGHT
-        }
-        views.setTextColor(R.id.widget_summary, summaryColor)
-
-        // Controle fino de altura para evitar corte ao encolher
-        var allowAlertBanner = true
-        when (layoutRes) {
-            R.layout.widget_compact_2x2 -> {
-                val showFooterText = !constrainedHeight || heightDp >= 98f
-                views.setViewVisibility(R.id.widget_summary, if (showFooterText) View.VISIBLE else View.GONE)
-                allowAlertBanner = !constrainedHeight || heightDp >= 122f
-            }
-
-            R.layout.widget_expanded_4x2 -> {
-                val showFooterRow = !constrainedHeight || heightDp >= 106f
-                views.setViewVisibility(R.id.widget_footer_row, if (showFooterRow) View.VISIBLE else View.GONE)
-                allowAlertBanner = !constrainedHeight || heightDp >= 134f
-            }
-
-            R.layout.widget_wide_5x2 -> {
-                val showSummary = !constrainedHeight || heightDp >= 108f
-                views.setViewVisibility(R.id.widget_summary, if (showSummary) View.VISIBLE else View.GONE)
-                allowAlertBanner = !constrainedHeight || heightDp >= 108f
-            }
-
-            R.layout.widget_large_4x3 -> {
-                // Secao semanal (5 dias) + cards de Irrigacao / Pulverizacao
-                bindWeeklyStrip(
-                    views = views,
-                    weeklyItems = snapshot.weeklyItems,
-                    labelIds = intArrayOf(
-                        R.id.w_day_0_label,
-                        R.id.w_day_1_label,
-                        R.id.w_day_2_label,
-                        R.id.w_day_3_label,
-                        R.id.w_day_4_label,
-                    ),
-                    rainIds = intArrayOf(
-                        R.id.w_day_0_rain,
-                        R.id.w_day_1_rain,
-                        R.id.w_day_2_rain,
-                        R.id.w_day_3_rain,
-                        R.id.w_day_4_rain,
-                    ),
-                    tempIds = intArrayOf(
-                        R.id.w_day_0_temp,
-                        R.id.w_day_1_temp,
-                        R.id.w_day_2_temp,
-                        R.id.w_day_3_temp,
-                        R.id.w_day_4_temp,
-                    ),
-                )
-                val emptyHint = if (snapshot.status == "empty") "Abra o app" else "—"
-                views.setTextViewText(
-                    R.id.widget_irrigation_text,
-                    snapshot.irrigationWindow.ifBlank { emptyHint },
-                )
-                views.setTextViewText(
-                    R.id.widget_spraying_text,
-                    snapshot.sprayingWindow.ifBlank { emptyHint },
-                )
-
-                val showWeekly = !constrainedHeight || heightDp >= 220f
-                val showManagement = !constrainedHeight || heightDp >= 182f
-                val showSummary = !constrainedHeight || heightDp >= 265f
-                allowAlertBanner = !constrainedHeight || heightDp >= 248f
-
-                views.setViewVisibility(R.id.widget_weekly_section, if (showWeekly) View.VISIBLE else View.GONE)
-                views.setViewVisibility(R.id.widget_management_section, if (showManagement) View.VISIBLE else View.GONE)
-                views.setViewVisibility(R.id.widget_summary, if (showSummary) View.VISIBLE else View.GONE)
-            }
-        }
-
-        // Banner de alerta oficial clicavel -> /alertas
-        if (snapshot.activeAlertsCount > 0 && allowAlertBanner) {
-            val alertLabel = if (snapshot.topAlertTitle.isNotEmpty()) {
-                if (snapshot.activeAlertsCount > 1) {
-                    "${snapshot.activeAlertsCount} alertas · ${snapshot.topAlertTitle}"
-                } else {
-                    snapshot.topAlertTitle
-                }
-            } else {
-                "${snapshot.activeAlertsCount} alerta(s) ativo(s)"
-            }
-            views.setTextViewText(R.id.widget_alert_text, alertLabel)
-            views.setViewVisibility(R.id.widget_alert_banner, View.VISIBLE)
-            val alertsIntent = HomeWidgetLaunchIntent.getActivity(
-                context,
-                MainActivity::class.java,
-                Uri.parse(snapshot.alertDeepLinkUri),
-            )
-            views.setOnClickPendingIntent(R.id.widget_alert_banner, alertsIntent)
+        bindReading(views, snapshot)
+        val showAlert = if (isCompact) {
+            bindCompactDetails(views, widthDp, height, snapshot)
         } else {
-            views.setViewVisibility(R.id.widget_alert_banner, View.GONE)
+            bindClock(views, R.id.widget_updated, snapshot.clockLabel, isFresh = snapshot.isFresh)
+            bindStandardDetails(views, layoutRes, look.isNarrow(widthDp), height, snapshot)
+            snapshot.activeAlertsCount > 0
         }
 
-        // Deep link principal -> /hoje?location=<id>
-        val launchIntent = HomeWidgetLaunchIntent.getActivity(
-            context,
-            MainActivity::class.java,
-            Uri.parse(snapshot.deepLinkUri),
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, launchIntent)
+        // Alerta oficial clicavel -> /alertas
+        views.setViewVisibility(R.id.widget_alert_banner, if (showAlert) View.VISIBLE else View.GONE)
+        if (showAlert) {
+            views.setTextViewText(
+                R.id.widget_alert_text,
+                if (isCompact && snapshot.topAlertTitle.isNotEmpty()) snapshot.topAlertTitle else alertLabel(snapshot),
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_alert_banner,
+                launchIntent(context, snapshot.alertDeepLinkUri),
+            )
+        }
 
-        // Botao atualizar -> callback interativo em background
-        val refreshIntent = HomeWidgetBackgroundIntent.getBroadcast(
-            context,
-            Uri.parse(REFRESH_URI),
-        )
-        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
-
+        views.setOnClickPendingIntent(R.id.widget_root, launchIntent(context, snapshot.deepLinkUri))
+        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent(context))
         return views
+    }
+
+    /** Temperatura e condicao. Sem leitura, so a frase que diz o que fazer. */
+    private fun bindReading(views: RemoteViews, snapshot: WidgetSnapshotPayload) {
+        views.setTextViewText(R.id.widget_temp, stripUnit(snapshot.tempDisplay))
+        views.setViewVisibility(R.id.widget_temp, if (snapshot.hasReading) View.VISIBLE else View.GONE)
+        views.setTextViewText(R.id.widget_condition, snapshot.conditionText)
+        views.setInt(R.id.widget_condition, "setMaxLines", if (snapshot.hasReading) 1 else 2)
+    }
+
+    /** Widget pequeno: o alerta tem prioridade sobre o lugar e a condicao. */
+    private fun bindCompactDetails(
+        views: RemoteViews,
+        widthDp: Float,
+        height: Float,
+        snapshot: WidgetSnapshotPayload,
+    ): Boolean {
+        val showAlert = snapshot.activeAlertsCount > 0
+        bindClock(
+            views,
+            R.id.widget_updated,
+            snapshot.clockLabel.removePrefix("Offline · ").removePrefix("Cache · "),
+            isFresh = snapshot.isFresh,
+            description = snapshot.lastUpdatedLabel,
+        )
+        views.setTextViewTextSize(
+            R.id.widget_updated,
+            TypedValue.COMPLEX_UNIT_SP,
+            if (widthDp in 1f..149f) 12f else 13f,
+        )
+        views.setTextViewTextSize(
+            R.id.widget_temp,
+            TypedValue.COMPLEX_UNIT_SP,
+            when {
+                height >= (if (showAlert) 154f else 132f) -> 46f
+                height >= (if (showAlert) 122f else 110f) -> 36f
+                else -> 26f
+            },
+        )
+        val showCondition = !showAlert || height >= 142f
+        val showPlace = height >= (if (showAlert) 172f else 128f)
+        views.setViewVisibility(R.id.widget_condition, if (showCondition) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_location, if (showPlace) View.VISIBLE else View.GONE)
+        return showAlert
+    }
+
+    /** Medidas, semana, manejo e resumo dos tamanhos largos; o alerta tem prioridade. */
+    private fun bindStandardDetails(
+        views: RemoteViews,
+        layoutRes: Int,
+        isNarrow: Boolean,
+        height: Float,
+        snapshot: WidgetSnapshotPayload,
+    ) {
+        val isLarge = layoutRes == R.layout.widget_large_4x3
+        val hasAlert = snapshot.activeAlertsCount > 0
+        val alertSpace = if (hasAlert) 34f else 0f
+        bindDetailLine(views, snapshot, isNarrow, withRain = false)
+        if (!isLarge) {
+            views.setTextViewTextSize(
+                R.id.widget_temp,
+                TypedValue.COMPLEX_UNIT_SP,
+                if (height >= 88f + alertSpace) 36f else 30f,
+            )
+        }
+
+        views.setTextViewText(R.id.widget_humidity, snapshot.humidityDisplay)
+        views.setTextViewText(R.id.widget_wind, snapshot.windDisplay)
+        views.setTextViewText(R.id.widget_rain, snapshot.rainDisplay)
+        views.setTextViewText(R.id.widget_delta_t, snapshot.deltaTDisplay)
+        val isWide = layoutRes == R.layout.widget_wide_5x2
+        val showMetrics = snapshot.hasReading && (isWide || height >= 124f + alertSpace)
+        views.setViewVisibility(R.id.widget_metrics, if (showMetrics) View.VISIBLE else View.GONE)
+
+        views.setTextViewText(R.id.widget_summary, snapshot.managementSummary)
+        views.setTextColor(
+            R.id.widget_summary,
+            when (snapshot.managementTone) {
+                "alert" -> COLOR_ALERT
+                "caution" -> COLOR_CAUTION
+                "good" -> COLOR_GOOD
+                else -> COLOR_WHITE
+            },
+        )
+
+        val showSummary: Boolean
+        if (isLarge) {
+            bindWeeklyStrip(views, snapshot.weeklyItems, isNarrow, WEEKLY_LARGE)
+            views.setTextViewText(R.id.widget_irrigation_text, snapshot.irrigationWindow.ifBlank { "—" })
+            views.setTextViewText(R.id.widget_spraying_text, snapshot.sprayingWindow.ifBlank { "—" })
+            val showWeekly = snapshot.weeklyItems.isNotEmpty()
+            val showManagement = snapshot.hasReading && height >= 268f + alertSpace
+            showSummary = !snapshot.hasReading || height >= 296f + alertSpace
+            views.setViewVisibility(R.id.widget_weekly_section, if (showWeekly) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_management_section, if (showManagement) View.VISIBLE else View.GONE)
+        } else {
+            showSummary = !snapshot.hasReading || height >= (if (isWide) 112f else 152f) + alertSpace
+        }
+        views.setViewVisibility(R.id.widget_summary, if (showSummary) View.VISIBLE else View.GONE)
+        // Sem leitura, a frase explica o que fazer e precisa aparecer inteira.
+        views.setInt(R.id.widget_summary, "setMaxLines", if (snapshot.hasReading) 1 else 2)
     }
 
     private fun buildHourlyViews(
         context: Context,
         heightDp: Float,
         snapshot: WidgetSnapshotPayload,
-        visualStyle: String,
+        look: WidgetLook,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_hourly_4x2)
-        val isReady = snapshot.status == "ready"
-        val showRain = heightDp <= 0f || heightDp >= 112f
-
         applyWidgetBackdrop(
             views = views,
-            visualStyle = visualStyle,
+            look = look,
             iconKey = snapshot.conditionIcon,
             solarPhase = snapshot.solarPhase,
-            isMarket = false,
+            scrimRes = R.drawable.widget_scrim_dim,
         )
-        views.setImageViewResource(
-            R.id.widget_status_dot,
-            if (isReady) R.drawable.widget_dot_active else R.drawable.widget_dot_stale,
-        )
-        views.setTextViewText(
-            R.id.widget_location,
-            if (snapshot.status == "empty") "Próximas horas" else "${snapshot.locationLabel} · Horas",
-        )
-        views.setTextViewText(R.id.widget_updated, snapshot.lastUpdatedLabel)
-
+        views.setTextViewText(R.id.widget_location, snapshot.locationLabel)
+        bindClock(views, R.id.widget_updated, snapshot.clockLabel, isFresh = snapshot.isFresh)
         bindHourlyStrip(
             views = views,
-            hourlyItems = snapshot.hourlyItems,
-            showRain = showRain,
-            labelIds = intArrayOf(
-                R.id.h_0_label,
-                R.id.h_1_label,
-                R.id.h_2_label,
-                R.id.h_3_label,
-                R.id.h_4_label,
-            ),
-            iconIds = intArrayOf(
-                R.id.h_0_icon,
-                R.id.h_1_icon,
-                R.id.h_2_icon,
-                R.id.h_3_icon,
-                R.id.h_4_icon,
-            ),
-            tempIds = intArrayOf(
-                R.id.h_0_temp,
-                R.id.h_1_temp,
-                R.id.h_2_temp,
-                R.id.h_3_temp,
-                R.id.h_4_temp,
-            ),
-            rainIds = intArrayOf(
-                R.id.h_0_rain,
-                R.id.h_1_rain,
-                R.id.h_2_rain,
-                R.id.h_3_rain,
-                R.id.h_4_rain,
-            ),
+            items = snapshot.hourlyItems,
+            showIcons = true,
+            showRain = look.usableHeight(heightDp, 180f) >= 136f,
+            ids = HOURLY,
         )
-
-        val launchIntent = HomeWidgetLaunchIntent.getActivity(
-            context,
-            MainActivity::class.java,
-            Uri.parse(snapshot.deepLinkUri),
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, launchIntent)
-
-        val refreshIntent = HomeWidgetBackgroundIntent.getBroadcast(
-            context,
-            Uri.parse(REFRESH_URI),
-        )
-        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent)
+        views.setOnClickPendingIntent(R.id.widget_root, launchIntent(context, snapshot.deepLinkUri))
+        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshIntent(context))
         return views
     }
 
     private fun buildMarketViews(
         context: Context,
+        widthDp: Float,
         heightDp: Float,
+        snapshot: WidgetSnapshotPayload,
         market: WidgetMarketPayload,
-        visualStyle: String,
+        look: WidgetLook,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_market_4x2)
-        val showChange = heightDp <= 0f || heightDp >= 120f
-
         applyWidgetBackdrop(
             views = views,
-            visualStyle = visualStyle,
-            iconKey = "cloudSun",
-            solarPhase = "day",
-            isMarket = true,
+            look = look,
+            iconKey = snapshot.conditionIcon,
+            solarPhase = snapshot.solarPhase,
+            scrimRes = R.drawable.widget_scrim_dim,
         )
-
-        views.setTextViewText(R.id.m_updated, market.lastUpdatedLabel)
-        bindMarketGrid(
-            views = views,
-            items = market.items,
-            showChange = showChange,
-            labelIds = intArrayOf(R.id.m_0_label, R.id.m_1_label, R.id.m_2_label, R.id.m_3_label),
-            priceIds = intArrayOf(R.id.m_0_price, R.id.m_1_price, R.id.m_2_price, R.id.m_3_price),
-            changeIds = intArrayOf(R.id.m_0_change, R.id.m_1_change, R.id.m_2_change, R.id.m_3_change),
+        bindClock(views, R.id.m_updated, market.lastUpdatedLabel, isFresh = market.isFresh)
+        bindMarketGrid(views, market.items, look.isNarrow(widthDp), MARKET)
+        views.setViewVisibility(
+            R.id.m_row_1,
+            if (look.usableHeight(heightDp, 180f) >= 122f) View.VISIBLE else View.GONE,
         )
-
-        val launchIntent = HomeWidgetLaunchIntent.getActivity(
-            context,
-            MainActivity::class.java,
-            Uri.parse(market.deepLinkUri),
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, launchIntent)
+        views.setOnClickPendingIntent(R.id.widget_root, launchIntent(context, market.deepLinkUri))
         return views
     }
 
@@ -693,175 +755,107 @@ object ManejoCertoWidgetRenderer {
         context: Context,
         appWidgetId: Int,
         activePage: Int,
+        widthDp: Float,
         heightDp: Float,
         snapshot: WidgetSnapshotPayload,
         market: WidgetMarketPayload,
-        visualStyle: String,
+        look: WidgetLook,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_carousel_4x2)
         val page = activePage.coerceIn(0, CAROUSEL_PAGE_COUNT - 1)
-        val isReady = snapshot.status == "ready"
-        val constrainedHeight = heightDp > 0f
+        val height = look.usableHeight(heightDp, typicalDp = 192f)
+        val isNarrow = look.isNarrow(widthDp)
 
+        // O ceu continua o mesmo ao trocar de aba, so um pouco mais escuro.
         applyWidgetBackdrop(
             views = views,
-            visualStyle = visualStyle,
+            look = look,
             iconKey = snapshot.conditionIcon,
             solarPhase = snapshot.solarPhase,
-            isMarket = page == 2,
+            scrimRes = if (page == 0) R.drawable.widget_scrim_main else R.drawable.widget_scrim_dim,
         )
-
-        views.setImageViewResource(
-            R.id.widget_status_dot,
-            if (page == 2 && !market.isOffline && market.items.isNotEmpty()) {
-                R.drawable.widget_dot_active
-            } else if (page != 2 && isReady) {
-                R.drawable.widget_dot_active
-            } else {
-                R.drawable.widget_dot_stale
-            },
-        )
-        views.setTextViewText(R.id.carousel_title, CAROUSEL_TITLES[page])
-
-        // Visibilidade das 3 paginas (Clima | Horas | Mercado)
-        val pageIds = intArrayOf(
-            R.id.page_weather,
-            R.id.page_hourly,
-            R.id.page_market,
-        )
-        for (i in pageIds.indices) {
-            views.setViewVisibility(pageIds[i], if (i == page) View.VISIBLE else View.GONE)
+        views.setTextViewText(R.id.widget_location, snapshot.locationLabel)
+        if (page == 2) {
+            bindClock(views, R.id.widget_updated, market.lastUpdatedLabel, isFresh = market.isFresh)
+        } else {
+            bindClock(views, R.id.widget_updated, snapshot.clockLabel, isFresh = snapshot.isFresh)
         }
 
-        // 3 abas amplas (34dp) de toque direto na base (Clima | Horas | Mercado)
-        val tabIds = intArrayOf(
-            R.id.carousel_tab_0,
-            R.id.carousel_tab_1,
-            R.id.carousel_tab_2,
-        )
-        for (i in tabIds.indices) {
+        for (i in CAROUSEL_PAGES.indices) {
+            views.setViewVisibility(CAROUSEL_PAGES[i], if (i == page) View.VISIBLE else View.GONE)
             views.setInt(
-                tabIds[i],
+                CAROUSEL_TABS[i],
                 "setBackgroundResource",
-                if (i == page) R.drawable.widget_tab_active else R.drawable.widget_tab_inactive,
+                if (i == page) R.drawable.widget_tab_active else 0,
             )
-            views.setTextColor(tabIds[i], if (i == page) COLOR_WHITE else COLOR_SOFT_LIGHT)
+            views.setContentDescription(
+                CAROUSEL_TABS[i],
+                if (i == page) "${CAROUSEL_TITLES[i]}, aba aberta" else "Ver ${CAROUSEL_TITLES[i]}",
+            )
             views.setOnClickPendingIntent(
-                tabIds[i],
+                CAROUSEL_TABS[i],
                 buildCarouselSetPageIntent(context, appWidgetId, targetPage = i),
             )
         }
 
-        // Pagina 0: Clima Atual + Semana (anti-corte em alturas compactas)
-        views.setImageViewResource(R.id.widget_condition_icon, resolveWeatherIcon(snapshot.conditionIcon))
-        views.setTextViewText(R.id.widget_temp, snapshot.tempDisplay)
-        views.setTextViewText(R.id.widget_condition, snapshot.conditionText)
-        views.setTextViewText(R.id.widget_high_low, snapshot.highLowDisplay)
-        views.setViewVisibility(
-            R.id.widget_high_low,
-            if (snapshot.highLowDisplay.isNotEmpty()) View.VISIBLE else View.GONE,
-        )
-        views.setTextViewText(R.id.widget_rain, snapshot.rainDisplay)
-        val weeklyTempIds = intArrayOf(
-            R.id.cw_0_temp,
-            R.id.cw_1_temp,
-            R.id.cw_2_temp,
-            R.id.cw_3_temp,
-            R.id.cw_4_temp,
-        )
-        bindWeeklyStrip(
-            views = views,
-            weeklyItems = snapshot.weeklyItems,
-            labelIds = intArrayOf(
-                R.id.cw_0_label,
-                R.id.cw_1_label,
-                R.id.cw_2_label,
-                R.id.cw_3_label,
-                R.id.cw_4_label,
-            ),
-            rainIds = intArrayOf(
-                R.id.cw_0_rain,
-                R.id.cw_1_rain,
-                R.id.cw_2_rain,
-                R.id.cw_3_rain,
-                R.id.cw_4_rain,
-            ),
-            tempIds = weeklyTempIds,
-        )
-        val showWeeklyRow = !constrainedHeight || heightDp >= 132f
-        val showWeeklyMinMax = !constrainedHeight || heightDp >= 156f
+        // Clima
+        bindReading(views, snapshot)
+        views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, if (height >= 122f) 36f else 28f)
+        bindDetailLine(views, snapshot, isNarrow, withRain = true, hasRoom = height >= 122f)
+        bindWeeklyStrip(views, snapshot.weeklyItems, isNarrow, WEEKLY_CAROUSEL, showIcons = height >= 180f)
         views.setViewVisibility(
             R.id.carousel_weekly_row,
-            if (showWeeklyRow) View.VISIBLE else View.GONE,
+            if (snapshot.weeklyItems.isNotEmpty() && height >= 158f) View.VISIBLE else View.GONE,
         )
-        for (id in weeklyTempIds) {
-            views.setViewVisibility(id, if (showWeeklyMinMax) View.VISIBLE else View.GONE)
-        }
 
-        // Pagina 1: Proximas Horas
+        // Horas e Mercado
         bindHourlyStrip(
             views = views,
-            hourlyItems = snapshot.hourlyItems,
-            showRain = !constrainedHeight || heightDp >= 132f,
-            labelIds = intArrayOf(
-                R.id.ch_0_label,
-                R.id.ch_1_label,
-                R.id.ch_2_label,
-                R.id.ch_3_label,
-                R.id.ch_4_label,
-            ),
-            iconIds = intArrayOf(
-                R.id.ch_0_icon,
-                R.id.ch_1_icon,
-                R.id.ch_2_icon,
-                R.id.ch_3_icon,
-                R.id.ch_4_icon,
-            ),
-            tempIds = intArrayOf(
-                R.id.ch_0_temp,
-                R.id.ch_1_temp,
-                R.id.ch_2_temp,
-                R.id.ch_3_temp,
-                R.id.ch_4_temp,
-            ),
-            rainIds = intArrayOf(
-                R.id.ch_0_rain,
-                R.id.ch_1_rain,
-                R.id.ch_2_rain,
-                R.id.ch_3_rain,
-                R.id.ch_4_rain,
-            ),
+            items = snapshot.hourlyItems,
+            showIcons = height >= 154f,
+            showRain = height >= 174f,
+            ids = HOURLY_CAROUSEL,
         )
+        bindMarketGrid(views, market.items, isNarrow, MARKET_CAROUSEL)
+        views.setViewVisibility(R.id.cmk_row_1, if (height >= 168f) View.VISIBLE else View.GONE)
 
-        // Pagina 2: Mercado (cartoes 2 linhas com variacao inline — sempre cabem sem corte)
-        bindMarketGrid(
-            views = views,
-            items = market.items,
-            showChange = true,
-            labelIds = intArrayOf(R.id.cmk_0_label, R.id.cmk_1_label, R.id.cmk_2_label, R.id.cmk_3_label),
-            priceIds = intArrayOf(R.id.cmk_0_price, R.id.cmk_1_price, R.id.cmk_2_price, R.id.cmk_3_price),
-            changeIds = intArrayOf(R.id.cmk_0_change, R.id.cmk_1_change, R.id.cmk_2_change, R.id.cmk_3_change),
-        )
+        // Widget muito baixo: nas abas Horas e Mercado os numeros valem mais que o topo.
+        val showHeader = page == 0 || height >= 122f
+        views.setViewVisibility(R.id.carousel_header_open, if (showHeader) View.VISIBLE else View.GONE)
 
-        // Rodape e deep link contextual (Mercado na pag. 2, Hoje nas demais)
-        val rawUpdated = if (page == 2) market.lastUpdatedLabel else snapshot.lastUpdatedLabel
-        views.setTextViewText(
-            R.id.widget_updated,
-            if (rawUpdated.isNotBlank()) "· $rawUpdated" else "",
+        // So o topo abre o aplicativo, para um toque perto das abas nunca abrir sem querer.
+        views.setOnClickPendingIntent(
+            R.id.carousel_header_open,
+            launchIntent(context, if (page == 2) market.deepLinkUri else snapshot.deepLinkUri),
         )
-        // Deep link contextual vinculado APENAS ao cabecalho ("Abrir ›" e titulo)
-        // para que toques nas 3 abas ou proximos a elas NUNCA abram o app por engano.
-        val deepLink = if (page == 2) market.deepLinkUri else snapshot.deepLinkUri
-        val launchIntent = HomeWidgetLaunchIntent.getActivity(
-            context,
-            MainActivity::class.java,
-            Uri.parse(deepLink),
-        )
-        views.setOnClickPendingIntent(R.id.carousel_open_btn, launchIntent)
-        views.setOnClickPendingIntent(R.id.carousel_header_open, launchIntent)
-
         return views
     }
+
+    /** Usado so pela `WidgetGalleryActivity` do build de debug. */
+    internal fun buildForGallery(
+        context: Context,
+        kind: String,
+        widthDp: Float,
+        heightDp: Float,
+        page: Int,
+        widgetData: SharedPreferences,
+    ): RemoteViews {
+        val snapshot = parseSnapshot(widgetData.getString(SNAPSHOT_KEY, null))
+        val market = parseMarketSnapshot(widgetData.getString(MARKET_SNAPSHOT_KEY, null))
+        val look = readLook(context, widgetData)
+        return when (kind) {
+            "carousel" -> buildCarouselViews(context, 0, page, widthDp, heightDp, snapshot, market, look)
+            "hourly" -> buildHourlyViews(context, heightDp, snapshot, look)
+            "market" -> buildMarketViews(context, widthDp, heightDp, snapshot, market, look)
+            else -> buildStandardViews(context, widthDp, heightDp, PresetLayout.EXPANDED_4X2, snapshot, look)
+        }
+    }
+
+    private fun launchIntent(context: Context, uri: String): PendingIntent =
+        HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java, Uri.parse(uri))
+
+    private fun refreshIntent(context: Context): PendingIntent =
+        HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse(REFRESH_URI))
 
     private fun buildCarouselSetPageIntent(
         context: Context,
@@ -886,130 +880,211 @@ object ManejoCertoWidgetRenderer {
     }
 
     // -------------------------------------------------------------------------
-    // Helpers de vinculacao de listas
+    // Helpers de texto e listas
     // -------------------------------------------------------------------------
+
+    private fun stripUnit(value: String): String = value.trim().removeSuffix("C").removeSuffix("F")
+
+    /** Hora da leitura; em amarelo e com o motivo quando os dados nao sao atuais. */
+    private fun bindClock(
+        views: RemoteViews,
+        viewId: Int,
+        label: String,
+        isFresh: Boolean,
+        description: String = label,
+    ) {
+        val clock = label.removePrefix("Atual. ").replace("Atualizado às ", "").removeSuffix(" BRT")
+        views.setTextViewText(viewId, clock)
+        views.setTextColor(viewId, if (isFresh) COLOR_WHITE else COLOR_CAUTION)
+        views.setContentDescription(viewId, if (isFresh) "Atualizado às $clock" else description)
+    }
+
+    private fun alertLabel(snapshot: WidgetSnapshotPayload): String {
+        val title = snapshot.topAlertTitle
+        val count = snapshot.activeAlertsCount
+        return when {
+            title.isEmpty() && count == 1 -> "1 alerta ativo"
+            title.isEmpty() -> "$count alertas ativos"
+            count > 1 -> "$count alertas · $title"
+            else -> title
+        }
+    }
+
+    private fun bindDetailLine(
+        views: RemoteViews,
+        snapshot: WidgetSnapshotPayload,
+        isNarrow: Boolean,
+        withRain: Boolean,
+        hasRoom: Boolean = true,
+    ) {
+        val range = snapshot.highLowDisplay.split("/").map(::stripUnit)
+        val text = when {
+            !snapshot.hasReading -> snapshot.managementSummary
+            range.size != 2 -> ""
+            isNarrow -> "${range[1]} / ${range[0]}"
+            else -> "Máx. ${range[1]} · mín. ${range[0]}"
+        }
+        val rain = if (withRain && text.isNotEmpty() && snapshot.hasReading && snapshot.rainDisplay != "--") {
+            " · ${snapshot.rainDisplay}"
+        } else {
+            ""
+        }
+        // Os tamanhos largos ja mostram a frase no rodape quando nao ha leitura.
+        val visible = hasRoom && text.isNotEmpty() && (snapshot.hasReading || withRain)
+        views.setTextViewText(R.id.widget_high_low, text + rain)
+        views.setInt(R.id.widget_high_low, "setMaxLines", if (snapshot.hasReading) 1 else 2)
+        views.setViewVisibility(R.id.widget_high_low, if (visible) View.VISIBLE else View.GONE)
+    }
 
     private fun bindWeeklyStrip(
         views: RemoteViews,
-        weeklyItems: List<WeeklyItemPayload>,
-        labelIds: IntArray,
-        rainIds: IntArray,
-        tempIds: IntArray,
+        items: List<WeeklyItemPayload>,
+        isNarrow: Boolean,
+        ids: StripIds,
+        showIcons: Boolean = true,
     ) {
-        for (i in labelIds.indices) {
-            val item = weeklyItems.getOrNull(i)
-            if (item != null) {
-                views.setTextViewText(labelIds[i], item.dayLabel.ifBlank { if (i == 0) "Hoje" else "--" })
-                views.setTextViewText(rainIds[i], "${item.rainPct}%")
-                views.setTextViewText(tempIds[i], item.minMaxDisplay.ifBlank { "--" })
-            } else {
-                views.setTextViewText(labelIds[i], if (i == 0) "Hoje" else "--")
-                views.setTextViewText(rainIds[i], "--%")
-                views.setTextViewText(tempIds[i], "--")
-            }
+        for (i in ids.labels.indices) {
+            val item = items.getOrNull(i)
+            views.setTextViewText(ids.labels[i], item?.dayLabel?.ifBlank { null } ?: if (i == 0) "Hoje" else "--")
+            views.setTextViewText(ids.temps[i], maxMinText(item?.minMaxDisplay))
+            views.setTextViewTextSize(
+                ids.temps[i],
+                TypedValue.COMPLEX_UNIT_SP,
+                if (isNarrow) 12f else 13f,
+            )
+            views.setImageViewResource(ids.icons[i], resolveWeatherIcon(item?.icon ?: ""))
+            views.setViewVisibility(ids.icons[i], if (showIcons) View.VISIBLE else View.GONE)
+        }
+    }
+
+    /** "20°/30°" vira "30° 20°", com a minima mais clara. */
+    private fun maxMinText(minMax: String?): CharSequence {
+        val parts = minMax?.split("/")?.map { it.trim() } ?: return "--"
+        if (parts.size != 2) return minMax
+        return SpannableString("${parts[1]} ${parts[0]}").apply {
+            setSpan(
+                ForegroundColorSpan(COLOR_SOFT),
+                parts[1].length + 1,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
         }
     }
 
     private fun bindHourlyStrip(
         views: RemoteViews,
-        hourlyItems: List<HourlyItemPayload>,
+        items: List<HourlyItemPayload>,
+        showIcons: Boolean,
         showRain: Boolean,
-        labelIds: IntArray,
-        iconIds: IntArray,
-        tempIds: IntArray,
-        rainIds: IntArray,
+        ids: StripIds,
     ) {
-        for (i in labelIds.indices) {
-            val item = hourlyItems.getOrNull(i)
-            if (item != null) {
-                views.setTextViewText(labelIds[i], item.hourLabel.ifBlank { if (i == 0) "Agora" else "--" })
-                views.setImageViewResource(iconIds[i], resolveWeatherIcon(item.icon))
-                views.setTextViewText(tempIds[i], item.tempDisplay.ifBlank { "--" })
-                views.setTextViewText(rainIds[i], "${item.rainPct}%")
-            } else {
-                views.setTextViewText(labelIds[i], if (i == 0) "Agora" else "--")
-                views.setImageViewResource(iconIds[i], R.drawable.ic_widget_cloud_sun)
-                views.setTextViewText(tempIds[i], "--")
-                views.setTextViewText(rainIds[i], "--%")
-            }
-            views.setViewVisibility(rainIds[i], if (showRain) View.VISIBLE else View.GONE)
+        for (i in ids.labels.indices) {
+            val item = items.getOrNull(i)
+            views.setTextViewText(ids.labels[i], item?.hourLabel?.ifBlank { null } ?: if (i == 0) "Agora" else "--")
+            views.setImageViewResource(ids.icons[i], resolveWeatherIcon(item?.icon ?: ""))
+            // Sem previsao nao mostra sol nem chuva: o lugar do icone fica vazio.
+            views.setViewVisibility(
+                ids.icons[i],
+                if (!showIcons) View.GONE else if (item == null) View.INVISIBLE else View.VISIBLE,
+            )
+            views.setTextViewText(ids.temps[i], item?.tempDisplay?.ifBlank { null } ?: "--")
+            views.setTextViewText(ids.rains[i], if (item == null) "" else "${item.rainPct ?: "--"}%")
+            views.setContentDescription(
+                ids.rains[i],
+                item?.rainPct?.let { "$it% de chance de chuva" } ?: "Sem chance de chuva informada",
+            )
+            views.setViewVisibility(ids.rains[i], if (showRain) View.VISIBLE else View.GONE)
         }
     }
 
     private fun bindMarketGrid(
         views: RemoteViews,
         items: List<MarketItemPayload>,
-        showChange: Boolean,
-        labelIds: IntArray,
-        priceIds: IntArray,
-        changeIds: IntArray,
+        isNarrow: Boolean,
+        ids: QuoteIds,
     ) {
-        for (i in labelIds.indices) {
+        for (i in ids.labels.indices) {
+            views.setTextViewTextSize(ids.labels[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 12f else 13f)
+            views.setTextViewTextSize(ids.prices[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 14f else 16f)
+            views.setTextViewTextSize(ids.changes[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 12f else 13f)
             val item = items.getOrNull(i)
-            if (item != null) {
-                views.setTextViewText(labelIds[i], item.label)
-                views.setTextViewText(priceIds[i], item.priceDisplay)
-                val hasChange = showChange && item.changeDisplay.isNotBlank()
-                views.setTextViewText(changeIds[i], item.changeDisplay)
-                views.setTextColor(changeIds[i], if (item.isDown) COLOR_ALERT else COLOR_GOOD)
-                views.setViewVisibility(changeIds[i], if (hasChange) View.VISIBLE else View.GONE)
-            } else {
-                views.setTextViewText(labelIds[i], DEFAULT_MARKET_LABELS[i])
-                views.setTextViewText(priceIds[i], "--")
-                views.setTextViewText(changeIds[i], "")
-                views.setViewVisibility(changeIds[i], View.GONE)
-            }
+            // "+0,8% · 23/12" ou "Semanal · 23/12": a data fica ao lado do nome.
+            val (percent, notes) = item?.changeDisplay.orEmpty().replace("Semanal · ", "sem. ").split(" · ")
+                .filter { it.isNotBlank() }
+                .partition { it.endsWith("%") }
+            val change = percent.firstOrNull().orEmpty()
+            views.setTextViewText(
+                ids.labels[i],
+                (listOf(item?.label ?: DEFAULT_MARKET_LABELS[i]) + notes).joinToString(" · "),
+            )
+            views.setTextViewText(ids.prices[i], item?.priceDisplay ?: "--")
+            views.setTextViewText(ids.changes[i], change)
+            views.setTextColor(ids.changes[i], if (item?.isDown == true) COLOR_ALERT else COLOR_GOOD)
+            views.setViewVisibility(ids.changes[i], if (change.isNotBlank()) View.VISIBLE else View.GONE)
         }
     }
 
-    private fun readVisualStyle(widgetData: SharedPreferences): String {
-        return when (widgetData.getString(WIDGET_STYLE_KEY, STYLE_TRADITIONAL)) {
-            STYLE_ATMOSPHERIC -> STYLE_ATMOSPHERIC
+    private fun readLook(context: Context, widgetData: SharedPreferences): WidgetLook {
+        val style = when (widgetData.getString(WIDGET_STYLE_KEY, STYLE_ATMOSPHERIC)) {
+            STYLE_TRADITIONAL -> STYLE_TRADITIONAL
             STYLE_NEUTRAL -> STYLE_NEUTRAL
-            else -> STYLE_TRADITIONAL
+            else -> STYLE_ATMOSPHERIC
+        }
+        return WidgetLook(
+            style = style,
+            animateSky = style == STYLE_ATMOSPHERIC && isSkyMotionAllowed(context, widgetData),
+            fontScale = context.resources.configuration.fontScale,
+        )
+    }
+
+    /**
+     * O ceu troca de imagem sozinho, menos na economia de bateria, com "Estaticas"
+     * nas Preferencias ou com as animacoes do Android desligadas (salvo se a
+     * pessoa pediu no app para ignorar esse ajuste).
+     */
+    private fun isSkyMotionAllowed(context: Context, widgetData: SharedPreferences): Boolean {
+        val motion = widgetData.getString(WIDGET_MOTION_KEY, MOTION_SYSTEM)
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return when {
+            motion == MOTION_OFF || power?.isPowerSaveMode == true -> false
+            motion == MOTION_ALWAYS -> true
+            else -> Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
         }
     }
 
     /**
-     * Aplica o estilo visual escolhido nas Preferencias (OS-2026-03):
-     * - `traditional` (padrao): gradientes climaticos limpos estilo Apple Weather, contraste AAA;
-     * - `atmospheric`: quadros estaticos limpos do motor atmosferico sem costura `atan2`;
-     * - `neutral`: cartao grafite minimalista sobrio para qualquer papel de parede.
+     * Fundo do widget:
+     * - `atmospheric` (padrao): o ceu do aplicativo, com tres momentos que se alternam;
+     * - `traditional`: degrade simples conforme o clima;
+     * - `neutral`: grafite liso.
      */
     private fun applyWidgetBackdrop(
         views: RemoteViews,
-        visualStyle: String,
+        look: WidgetLook,
         iconKey: String,
         solarPhase: String,
-        isMarket: Boolean,
+        scrimRes: Int,
     ) {
-        when (visualStyle) {
-            STYLE_NEUTRAL -> {
-                views.setInt(R.id.widget_bg_image, "setBackgroundResource", R.drawable.widget_neutral_dark)
-                views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
-            }
-            STYLE_ATMOSPHERIC -> {
-                if (isMarket) {
-                    views.setInt(R.id.widget_bg_image, "setBackgroundResource", R.drawable.widget_trad_market)
-                    views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
-                } else {
-                    views.setInt(R.id.widget_bg_image, "setBackgroundResource", 0)
-                    views.setImageViewResource(
-                        R.id.widget_bg_image,
-                        resolveAtmosphereBackdrop(iconKey, solarPhase),
-                    )
-                }
-            }
-            else -> {
-                val gradRes = if (isMarket) {
-                    R.drawable.widget_trad_market
-                } else {
-                    resolveTraditionalBackdrop(iconKey, solarPhase)
-                }
-                views.setInt(R.id.widget_bg_image, "setBackgroundResource", gradRes)
-                views.setImageViewResource(R.id.widget_bg_image, android.R.color.transparent)
-            }
+        val isSky = look.style == STYLE_ATMOSPHERIC
+        val sky = if (isSky) resolveSkyFrames(iconKey, solarPhase) else NO_FRAMES
+        val animate = look.animateSky && sky.size > 1
+        views.setImageViewResource(
+            R.id.widget_bg_image,
+            when (look.style) {
+                STYLE_NEUTRAL -> R.drawable.widget_neutral_dark
+                STYLE_TRADITIONAL -> resolveTraditionalBackdrop(iconKey, solarPhase)
+                else -> sky[0]
+            },
+        )
+        for (i in SKY_FRAMES.indices) {
+            views.setImageViewResource(SKY_FRAMES[i], if (animate) sky[i] else 0)
         }
+        views.setViewVisibility(R.id.widget_sky_flipper, if (animate) View.VISIBLE else View.GONE)
+        views.setInt(R.id.widget_scrim, "setBackgroundResource", if (isSky) scrimRes else 0)
     }
 
     private fun resolveTraditionalBackdrop(iconKey: String, solarPhase: String): Int {
@@ -1042,35 +1117,62 @@ object ManejoCertoWidgetRenderer {
         }
     }
 
-    /// Resolve o quadro estatico REAL capturado do motor atmosferico OS-2026-02
-    /// (`WeatherSkyBackground`), garantindo fundo visual identico ao aplicativo.
-    private fun resolveAtmosphereBackdrop(iconKey: String, solarPhase: String): Int {
-        val phase = solarPhase.ifBlank {
-            if (iconKey == "moon" || iconKey == "cloudMoon") "night" else "day"
-        }
-        if (iconKey == "storm") {
-            return if (phase == "dawn" || phase == "dusk") {
-                R.drawable.widget_bg_atmo_dusk_storm
-            } else {
-                R.drawable.widget_bg_atmo_storm
-            }
-        }
-        if (iconKey == "rain") return R.drawable.widget_bg_atmo_rain
-        if (iconKey == "fog") return R.drawable.widget_bg_atmo_fog
-        if (phase == "night" || iconKey == "moon" || iconKey == "cloudMoon") {
-            return if (iconKey == "moon") {
-                R.drawable.widget_bg_atmo_night
-            } else {
-                R.drawable.widget_bg_atmo_night_cloud
-            }
-        }
-        if (iconKey == "cloud") return R.drawable.widget_bg_atmo_cloudy
-        if (phase == "dawn") return R.drawable.widget_bg_atmo_dawn
-        if (phase == "dusk") return R.drawable.widget_bg_atmo_dusk
-        return when (iconKey) {
-            "sun" -> R.drawable.widget_bg_atmo_sun
-            "cloudSun" -> R.drawable.widget_bg_atmo_cloud_sun
-            else -> R.drawable.widget_bg_atmo_cloud_sun
+    /** Momentos do ceu gerados por `tool/generate_widget_backgrounds_test.dart`. */
+    private fun resolveSkyFrames(iconKey: String, solarPhase: String): IntArray {
+        val isNightIcon = iconKey == "moon" || iconKey == "cloudMoon"
+        val phase = solarPhase.ifBlank { if (isNightIcon) "night" else "day" }
+        return when {
+            iconKey == "storm" && (phase == "dawn" || phase == "dusk") -> intArrayOf(
+                R.drawable.widget_sky_dusk_storm_0,
+                R.drawable.widget_sky_dusk_storm_1,
+                R.drawable.widget_sky_dusk_storm_2,
+            )
+            iconKey == "storm" -> intArrayOf(
+                R.drawable.widget_sky_storm_0,
+                R.drawable.widget_sky_storm_1,
+                R.drawable.widget_sky_storm_2,
+            )
+            iconKey == "rain" -> intArrayOf(
+                R.drawable.widget_sky_rain_0,
+                R.drawable.widget_sky_rain_1,
+                R.drawable.widget_sky_rain_2,
+            )
+            iconKey == "fog" -> intArrayOf(
+                R.drawable.widget_sky_fog_0,
+                R.drawable.widget_sky_fog_1,
+                R.drawable.widget_sky_fog_2,
+            )
+            iconKey == "moon" -> intArrayOf(
+                R.drawable.widget_sky_night_0,
+                R.drawable.widget_sky_night_1,
+                R.drawable.widget_sky_night_2,
+            )
+            phase == "night" || isNightIcon -> intArrayOf(
+                R.drawable.widget_sky_night_cloud_0,
+                R.drawable.widget_sky_night_cloud_1,
+                R.drawable.widget_sky_night_cloud_2,
+            )
+            iconKey == "cloud" -> intArrayOf(
+                R.drawable.widget_sky_cloudy_0,
+                R.drawable.widget_sky_cloudy_1,
+                R.drawable.widget_sky_cloudy_2,
+            )
+            phase == "dawn" -> intArrayOf(
+                R.drawable.widget_sky_dawn_0,
+                R.drawable.widget_sky_dawn_1,
+                R.drawable.widget_sky_dawn_2,
+            )
+            phase == "dusk" -> intArrayOf(
+                R.drawable.widget_sky_dusk_0,
+                R.drawable.widget_sky_dusk_1,
+                R.drawable.widget_sky_dusk_2,
+            )
+            iconKey == "sun" -> intArrayOf(R.drawable.widget_sky_sun_0)
+            else -> intArrayOf(
+                R.drawable.widget_sky_cloud_sun_0,
+                R.drawable.widget_sky_cloud_sun_1,
+                R.drawable.widget_sky_cloud_sun_2,
+            )
         }
     }
 
@@ -1107,7 +1209,7 @@ object ManejoCertoWidgetRenderer {
                         HourlyItemPayload(
                             hourLabel = obj.optString("hourLabel", ""),
                             tempDisplay = obj.optString("tempDisplay", "--"),
-                            rainPct = obj.optInt("rainPct", 0).coerceIn(0, 100),
+                            rainPct = readRainPct(obj),
                             icon = obj.optString("icon", "cloudSun"),
                         ),
                     )
@@ -1122,7 +1224,7 @@ object ManejoCertoWidgetRenderer {
                         WeeklyItemPayload(
                             dayLabel = obj.optString("dayLabel", ""),
                             minMaxDisplay = obj.optString("minMaxDisplay", "--"),
-                            rainPct = obj.optInt("rainPct", 0).coerceIn(0, 100),
+                            rainPct = readRainPct(obj),
                             icon = obj.optString("icon", "cloudSun"),
                         ),
                     )
@@ -1206,17 +1308,21 @@ object ManejoCertoWidgetRenderer {
         return fallback
     }
 
+    /** Nulo quando a fonte da previsao nao informa a chance de chuva. */
+    private fun readRainPct(obj: JSONObject): Int? =
+        if (obj.isNull("rainPct")) null else obj.optInt("rainPct", 0).coerceIn(0, 100)
+
     private data class HourlyItemPayload(
         val hourLabel: String,
         val tempDisplay: String,
-        val rainPct: Int,
+        val rainPct: Int?,
         val icon: String,
     )
 
     private data class WeeklyItemPayload(
         val dayLabel: String,
         val minMaxDisplay: String,
-        val rainPct: Int,
+        val rainPct: Int?,
         val icon: String,
     )
 
@@ -1233,6 +1339,8 @@ object ManejoCertoWidgetRenderer {
         val isOffline: Boolean,
         val deepLinkUri: String,
     ) {
+        val isFresh: Boolean get() = items.isNotEmpty() && !isOffline
+
         companion object {
             fun empty() = WidgetMarketPayload(
                 items = emptyList(),
@@ -1269,6 +1377,12 @@ object ManejoCertoWidgetRenderer {
         val hourlyItems: List<HourlyItemPayload>,
         val weeklyItems: List<WeeklyItemPayload>,
     ) {
+        val hasReading: Boolean get() = tempDisplay != "--"
+        val isFresh: Boolean get() = status == "ready" && !isOffline
+
+        /** Sem leitura nao ha hora: a condicao ja diz o que fazer. */
+        val clockLabel: String get() = if (hasReading) lastUpdatedLabel else ""
+
         companion object {
             fun empty() = WidgetSnapshotPayload(
                 status = "empty",

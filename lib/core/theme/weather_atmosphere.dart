@@ -165,6 +165,11 @@ class WeatherAtmosphereState {
     required this.windTiltDeg,
     required this.windSpeedKmh,
     required this.label,
+    this.cloudCoverPct,
+    this.rainMmH = 0,
+    this.windFromDeg,
+    this.visibilityKm,
+    this.capeJkg = 0,
   });
 
   factory WeatherAtmosphereState.fallback({
@@ -191,6 +196,13 @@ class WeatherAtmosphereState {
   final int windTiltDeg;
   final double windSpeedKmh;
   final String label;
+
+  /// Dados continuos da hora atual, usados so para desenhar o ceu.
+  final int? cloudCoverPct;
+  final double rainMmH;
+  final int? windFromDeg;
+  final int? visibilityKm;
+  final int capeJkg;
 
   /// Resolve um cenario de preview in-app (OS-4) preservando metadados coerentes.
   static WeatherAtmosphereState forScenario({
@@ -332,6 +344,9 @@ class WeatherAtmosphereState {
     String? conditionIcon,
     String? conditionText,
     double? windSpeedKmh,
+    int? cloudCoverPct,
+    int? windFromDeg,
+    int? visibilityKm,
   }) {
     final code = weatherCode ?? lightningWmoCode;
     final text = conditionText ?? '';
@@ -423,6 +438,11 @@ class WeatherAtmosphereState {
       windTiltDeg: windTiltDeg,
       windSpeedKmh: wind,
       label: label,
+      cloudCoverPct: cloudCoverPct,
+      rainMmH: currentRainMmH,
+      windFromDeg: windFromDeg,
+      visibilityKm: visibilityKm,
+      capeJkg: capeJkg,
     );
   }
 
@@ -459,6 +479,11 @@ class WeatherAtmosphereState {
             other.hasHail == hasHail &&
             other.rainIntensity == rainIntensity &&
             other.windTiltDeg == windTiltDeg &&
+            other.cloudCoverPct == cloudCoverPct &&
+            other.rainMmH == rainMmH &&
+            other.windFromDeg == windFromDeg &&
+            other.visibilityKm == visibilityKm &&
+            other.capeJkg == capeJkg &&
             (other.windSpeedKmh - windSpeedKmh).abs() < 0.5);
   }
 
@@ -472,6 +497,11 @@ class WeatherAtmosphereState {
         rainIntensity,
         windTiltDeg,
         windSpeedKmh.round(),
+        cloudCoverPct,
+        rainMmH,
+        windFromDeg,
+        visibilityKm,
+        capeJkg,
       );
 }
 

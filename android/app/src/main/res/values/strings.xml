@@ -13,10 +13,10 @@
     <string name="widget_wide_description">Painel panorâmico ideal para telas largas e tablets com leitura lado a lado. Totalmente redimensionável.</string>
 
     <string name="widget_large_label">Manejo Certo · Painel (4×3)</string>
-    <string name="widget_large_description">Visão completa de campo com cena climática, chuvas da semana, irrigação, pulverização e alerta oficial. Redimensionável.</string>
+    <string name="widget_large_description">Tempo atual, medidas, próximos dias, irrigação, pulverização e alerta oficial, sobre o céu do seu local. Redimensionável.</string>
 
     <string name="widget_carousel_label">Manejo Certo · Carrossel (4×2)</string>
-    <string name="widget_carousel_description">Alterne entre Clima e Semana, Próximas horas e Mercado agrícola tocando nas 3 abas inferiores.</string>
+    <string name="widget_carousel_description">Clima, Horas e Mercado no mesmo widget: toque no botão para trocar.</string>
 
     <string name="widget_hourly_label">Manejo Certo · Próximas horas (4×2)</string>
     <string name="widget_hourly_description">Previsão horária rápida com temperatura, ícone climático e chance de chuva para os próximos horários.</string>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ceu dos widgets: a imagem de baixo e a reserva parada; as tres do
+     ViewFlipper se alternam sozinhas, sem acordar o aplicativo. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <ImageView
+        android:id="@+id/widget_bg_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/widget_sky_cloud_sun_0" />
+
+    <ViewFlipper
+        android:id="@+id/widget_sky_flipper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="true"
+        android:flipInterval="7000"
+        android:inAnimation="@anim/widget_sky_in"
+        android:outAnimation="@anim/widget_sky_out"
+        android:visibility="gone">
+
+        <ImageView android:id="@+id/widget_sky_0" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="centerCrop" />
+        <ImageView android:id="@+id/widget_sky_1" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="centerCrop" />
+        <ImageView android:id="@+id/widget_sky_2" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="centerCrop" />
+    </ViewFlipper>
+
+    <ImageView
+        android:id="@+id/widget_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_scrim_main"
+        android:contentDescription="@null" />
+</merge>

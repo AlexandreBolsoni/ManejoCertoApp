@@ -90,7 +90,7 @@ class WeatherTriangulationService {
     required double fallbackRainTodayMm,
     required double fallbackRainTomorrowMm,
     required double fallbackEt0Mm,
-    required int fallbackPressureHpa,
+    required int? fallbackPressureHpa,
     required String sunriseTime,
     required String sunsetTime,
     required DateTime nowUtc,
@@ -236,12 +236,16 @@ class WeatherTriangulationService {
       final rainMax = rains.isNotEmpty ? _round1(rains.reduce(math.max)) : null;
       final rainWetCount = rains.where((r) => r >= 0.3).length;
       final rainProbMed =
-          rainProbs.isNotEmpty ? _median(rainProbs)!.round().clamp(0, 100) : 0;
+          rainProbs.isNotEmpty ? _median(rainProbs)!.round().clamp(0, 100) : null;
 
       final cloudMed =
           clouds.isNotEmpty ? _median(clouds)!.round().clamp(0, 100) : 0;
       // Para weatherCode, prioriza severidade mediana/pior se consenso >= 2
-      final codeAgg = codes.isNotEmpty ? _aggregateWmoCode(codes) : 2;
+      final codeAgg = resolveConsistentWmoCode(
+        code: codes.isNotEmpty ? _aggregateWmoCode(codes) : 2,
+        rainMm: rains.isNotEmpty ? rainMed : null,
+        cloudCoverPct: clouds.isNotEmpty ? cloudMed : null,
+      );
       final slotIsNight = isDays.isNotEmpty
           ? (_median(isDays)! < 0.5)
           : AlertTimeParser.isHourNightTime(
@@ -509,6 +513,38 @@ class WeatherTriangulationService {
     }
     final avg = math.atan2(sinSum, cosSum) * 180.0 / math.pi;
     return (avg + 360.0) % 360.0;
+  }
+
+  /// Volume horario minimo (mm) para a condicao ser exibida como garoa/chuva.
+  static const double measurableRainMm = 0.1;
+
+  /// Alinha o codigo WMO ao volume de chuva e a nebulosidade do mesmo horario,
+  /// para que topo, animacao, 24 horas e widgets mostrem a mesma condicao.
+  ///
+  /// - Trovoada e neblina sao preservadas;
+  /// - Garoa/chuva exige volume mensuravel (>= 0,1 mm); sem ele, vale o ceu;
+  /// - Volume relevante (>= 0,4 mm) e exibido como chuva mesmo com codigo seco.
+  ///
+  /// [rainMm] ou [cloudCoverPct] nulos indicam dado ausente (nao zero).
+  static int resolveConsistentWmoCode({
+    required int code,
+    double? rainMm,
+    int? cloudCoverPct,
+  }) {
+    if (code >= 95 && code <= 99) return code;
+
+    final isWetCode = code >= 51 && code <= 86;
+    if (isWetCode && (rainMm == null || rainMm >= measurableRainMm)) return code;
+    if (!isWetCode && rainMm != null && rainMm >= 0.4) {
+      return rainMm >= 1.0 ? 61 : 51;
+    }
+    if (code == 45 || code == 48) return code;
+
+    if (cloudCoverPct == null) return isWetCode ? 2 : code;
+    if (code == 3 || cloudCoverPct >= 75) return 3;
+    if (code == 0) return 0;
+    if (cloudCoverPct < 25 && (isWetCode || code == 1)) return 1;
+    return 2;
   }
 
   static int _aggregateWmoCode(List<double> codes) {

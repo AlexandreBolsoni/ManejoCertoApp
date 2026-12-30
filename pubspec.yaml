@@ -54,6 +54,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   shaders:
+    - shaders/clouds.frag
+    - shaders/sky_scene.frag
     - shaders/sky.frag
   assets:
     - assets/images/

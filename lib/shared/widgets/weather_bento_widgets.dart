@@ -163,7 +163,7 @@ class HourlyRainSplitPill extends StatelessWidget {
     required this.rainMm,
   });
 
-  final int rainProbPct;
+  final int? rainProbPct;
   final double rainMm;
 
   @override
@@ -190,7 +190,7 @@ class HourlyRainSplitPill extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              '$rainProbPct%',
+              rainProbPct == null ? '–' : '$rainProbPct%',
               textAlign: TextAlign.center,
               maxLines: 1,
               style: TextStyle(

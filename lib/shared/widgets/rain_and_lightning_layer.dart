@@ -142,6 +142,7 @@ class RainAndLightningLayer extends StatefulWidget {
     required this.hasLightning,
     this.hasDistantLightning = false,
     this.hasHail = false,
+    this.hailOnly = false,
     required this.windTiltDeg,
     required this.solarPhase,
     required this.isLightTheme,
@@ -161,6 +162,9 @@ class RainAndLightningLayer extends StatefulWidget {
   final bool hasLightning;
   final bool hasDistantLightning;
   final bool hasHail;
+
+  /// Desenha so as pedras de granizo; a chuva fica por conta do ceu volumetrico.
+  final bool hailOnly;
   final int windTiltDeg;
   final SolarPhase solarPhase;
   final bool isLightTheme;
@@ -300,6 +304,9 @@ class _RainAndLightningLayerState extends State<RainAndLightningLayer>
 
   int _computeDropCount(double width) {
     if (!widget.hasRain) return 0;
+    if (widget.hailOnly) {
+      return (26 * (width / 400).clamp(1.0, 2.2) * widget.densityScale).round();
+    }
     final widthFactor = (width / 900.0).clamp(0.68, 1.45);
     final base = switch (widget.intensity) {
       RainIntensityLevel.heavy => 152,
@@ -310,7 +317,8 @@ class _RainAndLightningLayerState extends State<RainAndLightningLayer>
   }
 
   _RainDrop _spawnDrop(Size size, {required bool randomY}) {
-    final isHailPellet = widget.hasHail && _rng.nextDouble() < 0.18;
+    final isHailPellet = widget.hailOnly ||
+        (widget.hasHail && _rng.nextDouble() < 0.18);
     // 3 planos de profundidade: 0 = distante (40%), 1 = medio (38%), 2 = proximo (22%)
     final roll = _rng.nextDouble();
     final layer = isHailPellet
@@ -635,6 +643,7 @@ class _RainAndLightningLayerState extends State<RainAndLightningLayer>
               specularColor: _dropSpecularColor(),
               lightningTint: widget.lightningTint,
               hasRainCurtain: widget.hasRain &&
+                  !widget.hailOnly &&
                   widget.intensity != RainIntensityLevel.light,
               isLightTheme: widget.isLightTheme,
               parallaxGetter: () =>

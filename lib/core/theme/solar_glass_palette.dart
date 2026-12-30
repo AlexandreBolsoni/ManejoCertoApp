@@ -28,6 +28,12 @@ class SolarGlassPalette {
   final Color heroSubtitleColor;
   final List<Shadow> heroShadows;
 
+  /// A sombra curta contorna a letra quando o sol ou a lua passam atras dela.
+  static const _volumetricHeroShadows = [
+    Shadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, .5)),
+    Shadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 2)),
+  ];
+
   static SkyWeatherCondition conditionFromWmo(int? code) {
     if (code == null) return SkyWeatherCondition.partlyCloudy;
     if (code >= 95) return SkyWeatherCondition.thunderstorm;
@@ -44,6 +50,7 @@ class SolarGlassPalette {
     required SolarPhase phase,
     required SkyWeatherCondition condition,
     required bool isDark,
+    bool volumetricSky = false,
   }) {
     if (isDark) {
       final (cardBg, cardBorder, sidebarBg, mobileNavBg) = switch (phase) {
@@ -94,14 +101,23 @@ class SolarGlassPalette {
         heroTitleColor: const Color(0xFFFFFFFF),
         heroLocationColor: locColor,
         heroSubtitleColor: const Color(0xF5F8FAFC),
-        heroShadows: const [
-          Shadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 2)),
-        ],
+        heroShadows: volumetricSky
+            ? _volumetricHeroShadows
+            : const [
+                Shadow(
+                  color: Color(0x80000000),
+                  blurRadius: 14,
+                  offset: Offset(0, 2),
+                ),
+              ],
       );
     }
 
     // Modo Claro (§3.3 + contraste WCAG AA/AAA do Hero e campos internos)
-    final deepHeroSky = phase == SolarPhase.dusk ||
+    // O ceu volumetrico e igual nos dois temas, com o topo protegido para texto
+    // branco; so o ceu de reserva tem versao clara.
+    final deepHeroSky = volumetricSky ||
+        phase == SolarPhase.dusk ||
         phase == SolarPhase.night ||
         condition == SkyWeatherCondition.thunderstorm;
 
@@ -137,7 +153,9 @@ class SolarGlassPalette {
           deepHeroSky ? const Color(0xFFFEF08A) : const Color(0xFF14532D),
       heroSubtitleColor:
           deepHeroSky ? const Color(0xF5F8FAFC) : const Color(0xFF0F172A),
-      heroShadows: deepHeroSky
+      heroShadows: volumetricSky
+          ? _volumetricHeroShadows
+          : deepHeroSky
           ? const [
               Shadow(color: Color(0x80000000), blurRadius: 12, offset: Offset(0, 2)),
             ]

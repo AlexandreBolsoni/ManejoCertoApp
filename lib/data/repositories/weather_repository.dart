@@ -215,11 +215,20 @@ class WeatherRepository {
     String? ibgeCode,
     _CachedSnapshotEntry? fallbackCached,
   }) async {
-    final forecastRes = await _openMeteo.fetchForecast(
+    final fetched = await _openMeteo.fetchForecast(
       latitude: latitude,
       longitude: longitude,
       ecoMode: _isDataSaverActive(),
     );
+    final forecastRes = fetched is Success<Map<String, dynamic>> &&
+            !hasEssentialReadings(fetched.value)
+        ? const Failure<Map<String, dynamic>>(
+            AppFailure(
+              kind: AppFailureKind.server,
+              message: 'A previsão chegou incompleta. Tente atualizar de novo.',
+            ),
+          )
+        : fetched;
 
     if (forecastRes is Failure<Map<String, dynamic>>) {
       // Se ha cache relativamente recente (< 6h), preserva cache antes de acionar fallback
@@ -361,6 +370,16 @@ class WeatherRepository {
     );
   }
 
+  /// Temperatura, umidade e vento precisam vir na resposta. Sem eles nao ha
+  /// previsao valida: um zero no lugar mudaria a tela e as janelas de manejo.
+  static bool hasEssentialReadings(Map<String, dynamic> raw) {
+    final current = raw['current'];
+    return current is Map<String, dynamic> &&
+        InputSanitizer.parseDouble(current['temperature_2m']) != null &&
+        InputSanitizer.parseInt(current['relative_humidity_2m']) != null &&
+        InputSanitizer.parseDouble(current['wind_speed_10m']) != null;
+  }
+
   /// Parsing defensivo completo do JSON Open-Meteo -> `IntegratedWeatherSnapshot`.
   /// Expõe metodo publico para testes unitarios sem rede.
   IntegratedWeatherSnapshot parseOpenMeteoSnapshot({
@@ -392,22 +411,16 @@ class WeatherRepository {
       'icon_seamless',
     ];
 
-    double numAt(Object? list, int idx, double fallback) {
-      if (list is! List || idx < 0 || idx >= list.length) return fallback;
-      return InputSanitizer.parseDouble(list[idx]) ?? fallback;
-    }
-
     /// Le campo numerico de `daily` ou `hourly`, suportando tanto formato simples
     /// (`precipitation_sum`) quanto multi-modelo sufixado (`precipitation_sum_ecmwf_ifs025`),
     /// agregando pela **mediana** entre os modelos validos.
-    double multiNumAt(
-      Map<String, dynamic> map,
-      String baseKey,
-      int idx,
-      double fallback,
-    ) {
+    double? multiNum(Map<String, dynamic> map, String baseKey, int idx) {
       final direct = map[baseKey];
-      if (direct is List) return numAt(direct, idx, fallback);
+      if (direct is List) {
+        return idx >= 0 && idx < direct.length
+            ? InputSanitizer.parseDouble(direct[idx])
+            : null;
+      }
       final vals = <double>[];
       for (final suffix in modelSuffixes) {
         final list = map['${baseKey}_$suffix'];
@@ -416,11 +429,19 @@ class WeatherRepository {
           if (parsed != null && parsed.isFinite) vals.add(parsed);
         }
       }
-      if (vals.isEmpty) return fallback;
+      if (vals.isEmpty) return null;
       vals.sort();
       final mid = vals.length ~/ 2;
       return vals.length.isOdd ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2.0;
     }
+
+    double multiNumAt(
+      Map<String, dynamic> map,
+      String baseKey,
+      int idx,
+      double fallback,
+    ) =>
+        multiNum(map, baseKey, idx) ?? fallback;
 
     String multiStrAt(
       Map<String, dynamic> map,
@@ -449,32 +470,35 @@ class WeatherRepository {
       return parts[1].substring(0, 5);
     }
 
-    final tempC = InputSanitizer.parseDouble(current['temperature_2m']) ?? 0;
-    final feelsLikeC =
-        InputSanitizer.parseDouble(current['apparent_temperature']) ?? tempC;
-    final humidityPct =
-        (InputSanitizer.parseInt(current['relative_humidity_2m']) ?? 0)
-            .clamp(0, 100);
+    // Com varios modelos na URL, a Open-Meteo preenche `current` apenas com o
+    // primeiro deles (ECMWF). Estes valores servem so de fallback ao consenso.
+    if (!hasEssentialReadings(raw)) {
+      throw const FormatException('Open-Meteo sem as leituras atuais.');
+    }
+    final rawTempC = InputSanitizer.parseDouble(current['temperature_2m'])!;
+    final rawFeelsLikeC =
+        InputSanitizer.parseDouble(current['apparent_temperature']) ?? rawTempC;
+    final rawHumidityPct =
+        InputSanitizer.parseInt(current['relative_humidity_2m'])!.clamp(0, 100);
     final pressureHpa =
-        InputSanitizer.parseInt(current['surface_pressure']) ?? 1013;
-    final windSpeedKmh =
-        ((InputSanitizer.parseDouble(current['wind_speed_10m']) ?? 0) * 10)
+        InputSanitizer.parseDouble(current['surface_pressure'])?.round();
+    final rawWindSpeedKmh =
+        (InputSanitizer.parseDouble(current['wind_speed_10m'])! * 10)
                 .round() /
             10;
-    final windGustKmh =
-        ((InputSanitizer.parseDouble(current['wind_gusts_10m']) ?? windSpeedKmh) *
-                    10)
-                .round() /
-            10;
-    final windDirectionDeg =
+    final rawWindGustKmh = ((InputSanitizer.parseDouble(
+                        current['wind_gusts_10m'],
+                      ) ??
+                      rawWindSpeedKmh) *
+                  10)
+              .round() /
+          10;
+    final rawWindDirectionDeg =
         InputSanitizer.parseInt(current['wind_direction_10m']) ?? 0;
-    final windCardinal =
-        InputSanitizer.degToCardinalPt(windDirectionDeg.toDouble());
-    final currentCode = InputSanitizer.parseInt(current['weather_code']) ?? 2;
-    final currentRainMmH =
-        ((InputSanitizer.parseDouble(current['precipitation']) ?? 0) * 10)
-                .round() /
-            10;
+    final rawCurrentCode = InputSanitizer.parseInt(current['weather_code']) ?? 2;
+    final rawCurrentPrecip = InputSanitizer.parseDouble(current['precipitation']);
+    final rawCurrentRainMmH =
+        rawCurrentPrecip != null ? (rawCurrentPrecip * 10).round() / 10 : null;
 
     final sunriseTime = extractClock(multiStrAt(daily, 'sunrise', 0, ''), '05:30');
     final sunsetTime = extractClock(multiStrAt(daily, 'sunset', 0, ''), '18:15');
@@ -486,7 +510,6 @@ class WeatherRepository {
             sunriseTime: sunriseTime,
             sunsetTime: sunsetTime,
           );
-    final wmo = mapWmoCode(currentCode, isNight: !isDay);
 
     final dailyRain0 =
         (multiNumAt(daily, 'precipitation_sum', 0, 0) * 10).round() / 10;
@@ -498,9 +521,9 @@ class WeatherRepository {
     // Triangulacao horaria multi-modelo real (preserva 00h-23h de Hoje!)
     final triResult = WeatherTriangulationService.aggregateOpenMeteoHourly(
       hourly: hourly,
-      fallbackTempC: tempC,
-      fallbackHumidityPct: humidityPct,
-      fallbackWindKmh: windSpeedKmh,
+      fallbackTempC: rawTempC,
+      fallbackHumidityPct: rawHumidityPct,
+      fallbackWindKmh: rawWindSpeedKmh,
       fallbackRainTodayMm: dailyRain0,
       fallbackRainTomorrowMm: dailyRain1,
       fallbackEt0Mm: et0DailyOpenMeteo,
@@ -510,6 +533,32 @@ class WeatherRepository {
       nowUtc: nowUtc,
     );
     final slots = triResult.slots;
+
+    // Condicao atual = mesmo horario exibido como "Agora" na previsao de 24 horas.
+    final nowSlot = slots
+        .where((s) => s.dayOffset == 0 && s.hour24 == nowBrt.hour)
+        .firstOrNull;
+    final currentCode = nowSlot?.weatherCode ??
+        WeatherTriangulationService.resolveConsistentWmoCode(
+          code: rawCurrentCode,
+          rainMm: rawCurrentRainMmH,
+          cloudCoverPct: InputSanitizer.parseInt(current['cloud_cover']),
+        );
+    final currentRainMmH = nowSlot?.rainMm ?? rawCurrentRainMmH ?? 0.0;
+    final wmo = mapWmoCode(currentCode, isNight: !isDay);
+
+    // Com modelo unico, `current` ja e coerente e tem resolucao de 15 minutos.
+    final consensusSlot = triResult.activeModelsCount >= 2 ? nowSlot : null;
+    final tempC = consensusSlot?.tempC ?? rawTempC;
+    // A sensacao termica so existe em `current`: preserva a diferenca do modelo.
+    final feelsLikeC = tempC + (rawFeelsLikeC - rawTempC);
+    final humidityPct = consensusSlot?.humidityPct ?? rawHumidityPct;
+    final windSpeedKmh = consensusSlot?.windKmh ?? rawWindSpeedKmh;
+    final windGustKmh = consensusSlot?.windGustKmh ?? rawWindGustKmh;
+    final windDirectionDeg =
+        consensusSlot?.windDirectionDeg ?? rawWindDirectionDeg;
+    final windCardinal =
+        InputSanitizer.degToCardinalPt(windDirectionDeg.toDouble());
 
     final hourlyTimes = hourly['time'] is List
         ? (hourly['time'] as List).map((e) => e.toString()).toList(growable: false)
@@ -557,7 +606,7 @@ class WeatherRepository {
           : null;
       final dayCode = multiNumAt(daily, 'weather_code', i, 2).round();
       final dayRainProb =
-          multiNumAt(daily, 'precipitation_probability_max', i, 0).round().clamp(0, 100);
+          multiNum(daily, 'precipitation_probability_max', i)?.round().clamp(0, 100);
       final dayRainSum =
           (multiNumAt(daily, 'precipitation_sum', i, 0) * 10).round() / 10;
       final sunshineSec = multiNumAt(daily, 'sunshine_duration', i, -1);
@@ -584,7 +633,7 @@ class WeatherRepository {
       });
       final refined = classifyDailyCondition(
         dayCode: dayCode,
-        rainProbPct: dayRainProb,
+        rainProbPct: dayRainProb ?? 0,
         rainSumMm: dayRainSum,
         daySlots: daySlots,
         sunshineDurationSec: sunshineSec >= 0 ? sunshineSec : null,
@@ -613,11 +662,12 @@ class WeatherRepository {
 
     final todayRainMm = triResult.todayRainMm;
     final tomorrowRainMm = triResult.tomorrowRainMm;
-    final uvIndex = multiNumAt(daily, 'uv_index_max', 0, 0).round();
+    final uvIndex = multiNum(daily, 'uv_index_max', 0)?.round();
     final et0OpenMeteo =
         triResult.todayEt0Mm > 0 ? triResult.todayEt0Mm : et0DailyOpenMeteo;
-    final visMeters = multiNumAt(hourly, 'visibility', startIdx, 10000);
-    final visibilityKm = math.max(1, (visMeters / 1000).round());
+    final visMeters = multiNum(hourly, 'visibility', startIdx);
+    final visibilityKm =
+        visMeters != null ? math.max(1, (visMeters / 1000).round()) : null;
 
     var upcomingThunder = false;
     var maxCape = 0;
@@ -633,6 +683,9 @@ class WeatherRepository {
     }
 
     final isThunderNow = currentCode >= 95 && currentCode <= 99;
+    // Trovoada em um unico modelo nao muda o topo, mas segue gerando atencao.
+    final singleModelThunder =
+        !isThunderNow && rawCurrentCode >= 95 && rawCurrentCode <= 99;
     final hasStormAlert = officialAlerts.any(
       (a) =>
           !a.isFuture &&
@@ -640,10 +693,12 @@ class WeatherRepository {
                   caseSensitive: false)
               .hasMatch('${a.event} ${a.risks.join(' ')}'),
     );
-    final maxRainProbToday = dailyItems.isNotEmpty ? dailyItems.first.rainProbPct : 0;
+    final maxRainProbToday =
+        (dailyItems.isNotEmpty ? dailyItems.first.rainProbPct : null) ?? 0;
     final riskLevel = (isThunderNow || maxCape >= 1200)
         ? 'urgent'
         : (upcomingThunder ||
+                singleModelThunder ||
                 maxCape >= 700 ||
                 (hasStormAlert && (currentRainMmH >= 0.5 || maxRainProbToday >= 55)))
             ? 'attention'
@@ -652,6 +707,8 @@ class WeatherRepository {
         ? 'Trovoada com raios detectada agora na região.'
         : upcomingThunder
             ? 'Trovoada e raios previstos nas próximas horas.'
+            : singleModelThunder
+            ? 'Um dos modelos indica trovoada agora, sem consenso dos demais.'
             : maxCape >= 700
                 ? 'Instabilidade atmosférica elevada (CAPE $maxCape J/kg).'
                 : hasStormAlert
@@ -661,17 +718,6 @@ class WeatherRepository {
     final dewPointC = Psychrometrics.calculateDewPointC(tempC, humidityPct.toDouble());
     final deltaTStullC =
         Psychrometrics.calculateDeltaTStull(tempC, humidityPct.toDouble());
-    final nearbyStations = resolveNearbyInmetStations(
-      latitude: latitude,
-      longitude: longitude,
-      liveTemp: tempC,
-      liveHumidity: humidityPct,
-      livePressure: pressureHpa,
-      liveWind: windSpeedKmh,
-      limit: 5,
-    );
-    final closestInmet = nearbyStations.first;
-    final anaHydro = resolveAnaHydroStation(city, rain24hMm: todayRainMm);
     final embrapa = _buildEmbrapaTelemetry(
       tempC: tempC,
       humidityPct: humidityPct,
@@ -681,7 +727,7 @@ class WeatherRepository {
       nowUtc: nowUtc,
     );
     // OS-2026-04-R1: TriangulationReport reflete os modelos NWP reais (ECMWF/GFS/ICON),
-    // sem clonar leituras Open-Meteo como se fossem estacoes INMET/ANA ao vivo.
+    // sem clonar leituras Open-Meteo como se fossem leituras de estacoes.
     final triangulation = triResult.report;
 
     final providers = ReferenceStationsDb.officialDataSources.map((p) {
@@ -734,9 +780,6 @@ class WeatherRepository {
       lowTempC: dailyItems.isNotEmpty ? dailyItems.first.minTempC : tempC.round(),
       hourlySlots: slots,
       daily: dailyItems,
-      inmetStation: closestInmet,
-      nearbyStations: nearbyStations,
-      anaHydro: anaHydro,
       embrapa: embrapa,
       triangulation: triangulation,
       officialAlerts: officialAlerts,
@@ -791,8 +834,6 @@ class WeatherRepository {
       final maxT = daySlots.map((s) => s.tempC).reduce(math.max).round();
       final rainSum =
           (daySlots.fold<double>(0.0, (a, s) => a + s.rainMm) * 10).round() / 10;
-      final maxRainProb =
-          daySlots.map((s) => s.rainProbPct).reduce(math.max);
       final maxWind = daySlots.map((s) => s.windKmh).reduce(math.max);
       final dayDt = nowBrt.add(Duration(days: dayOffset));
       final dateIso =
@@ -807,7 +848,7 @@ class WeatherRepository {
           conditionLabel: rainSum >= 1.0 ? 'Chuva prevista' : wmo.label,
           cloudCoverPct: parsed.cloudCoverPct,
           windMaxKmh: maxWind,
-          rainProbPct: maxRainProb,
+          rainProbPct: null,
           rainSumMm: rainSum,
           minTempC: minT,
           maxTempC: maxT,
@@ -818,17 +859,6 @@ class WeatherRepository {
       );
     }
 
-    final nearbyStations = resolveNearbyInmetStations(
-      latitude: latitude,
-      longitude: longitude,
-      liveTemp: parsed.currentTempC,
-      liveHumidity: parsed.humidityPct,
-      livePressure: parsed.pressureHpa,
-      liveWind: parsed.windSpeedKmh,
-      limit: 5,
-    );
-    final closestInmet = nearbyStations.first;
-    final anaHydro = resolveAnaHydroStation(city, rain24hMm: parsed.todayRainMm);
     final et0Estimate =
         ((Psychrometrics.calculateVpdKpa(parsed.currentTempC, parsed.humidityPct.toDouble()) *
                     2.6 +
@@ -886,8 +916,8 @@ class WeatherRepository {
       windGustKmh: parsed.windSpeedKmh,
       windDirectionDeg: parsed.windDirectionDeg,
       windCardinal: windCardinal,
-      uvIndex: 0,
-      visibilityKm: 10,
+      uvIndex: null,
+      visibilityKm: null,
       todayRainMm: parsed.todayRainMm,
       tomorrowRainMm: parsed.tomorrowRainMm,
       et0Mm: et0Estimate,
@@ -899,9 +929,6 @@ class WeatherRepository {
           dailyItems.isNotEmpty ? dailyItems.first.minTempC : parsed.currentTempC.round(),
       hourlySlots: parsed.hourlySlots,
       daily: dailyItems,
-      inmetStation: closestInmet,
-      nearbyStations: nearbyStations,
-      anaHydro: anaHydro,
       embrapa: embrapa,
       triangulation: TriangulationReport(
         confidencePct: 65,
@@ -938,61 +965,6 @@ class WeatherRepository {
       ),
       providers: ReferenceStationsDb.officialDataSources,
     );
-  }
-
-  List<InmetStationTelemetry> resolveNearbyInmetStations({
-    required double latitude,
-    required double longitude,
-    double? liveTemp,
-    int? liveHumidity,
-    int? livePressure,
-    double? liveWind,
-    int limit = 3,
-  }) {
-    final mapped = ReferenceStationsDb.inmetStations.map((st) {
-      final dist = InputSanitizer.haversineKm(
-        latitude,
-        longitude,
-        st.latitude,
-        st.longitude,
-      );
-      final t = liveTemp ?? st.temperatureC;
-      final h = liveHumidity ?? st.humidityPct;
-      return st.copyWith(
-        distanceKm: dist,
-        temperatureC: (t * 10).round() / 10,
-        humidityPct: h,
-        dewPointC: Psychrometrics.calculateDewPointC(t, h.toDouble()),
-        pressureHpa: livePressure ?? st.pressureHpa,
-        windSpeedKmh: liveWind != null ? (liveWind * 10).round() / 10 : st.windSpeedKmh,
-        measuredAt: 'Referência ${st.stationCode} · $dist km',
-      );
-    }).toList()
-      ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-
-    return mapped.take(limit).toList(growable: false);
-  }
-
-  AnaHydroStationTelemetry resolveAnaHydroStation(
-    String city, {
-    double? rain24hMm,
-  }) {
-    final lower = city.toLowerCase();
-    const db = ReferenceStationsDb.anaStationsByCode;
-    final base = (lower.contains('mateus') ||
-            lower.contains('concei') ||
-            lower.contains('pinheiros'))
-        ? db['56980000']!
-        : (lower.contains('colatina') || lower.contains('maril'))
-            ? db['56992000']!
-            : (lower.contains('linhares') ||
-                    lower.contains('aracruz') ||
-                    lower.contains('sooretama'))
-                ? db['56994500']!
-                : db['56990805']!;
-    return rain24hMm != null
-        ? base.copyWith(accumulatedRain24hMm: (rain24hMm * 10).round() / 10)
-        : base;
   }
 
   Future<CachedResource<LiveRadarTimeline>> getRainViewerTimeline({

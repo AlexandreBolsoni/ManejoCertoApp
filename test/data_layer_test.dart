@@ -550,10 +550,7 @@ void main() {
             .isLiveApi,
         isFalse,
       );
-      expect(
-        res.data!.ceasaItems.first.statusLabel,
-        'Aguardando API oficial CEASA-ES',
-      );
+      expect(res.data!.ceasaSnapshot, isNull);
     });
 
     test('PostalGeoRepository faz lookup local offline e fallback BrasilAPI->ViaCEP',
@@ -630,7 +627,8 @@ void main() {
       expect(readPrefs.metricUnits, isFalse);
       expect(readPrefs.offlineSyncEnabled, isFalse);
       expect(readPrefs.simpleLanguageAlerts, isFalse);
-      expect(await db.outboxDao.watchPendingCount().first, 2);
+      // Propriedade, propriedade principal do cadastro e preferências.
+      expect(await db.outboxDao.watchPendingCount().first, 3);
     });
   });
 

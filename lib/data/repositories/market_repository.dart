@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/config/cache_policies.dart';
 import '../../core/network/cached_resource.dart';
+import '../../core/utils/business_days.dart';
 import '../../core/utils/result.dart';
 import '../datasources/local/ceasa_reference_db.dart';
 import '../datasources/remote/market_remote_datasource.dart';
@@ -57,7 +58,7 @@ class MarketRepository {
 
     if (!forceRefresh && isFresh) {
       return CachedResource(
-        data: buildOverview(cached),
+        data: buildOverview(cached, nowUtc: now),
         origin: DataOrigin.cache,
         fetchedAtUtc: cached.syncedAtUtc,
         validUntilUtc: cached.syncedAtUtc.add(ttl),
@@ -66,7 +67,7 @@ class MarketRepository {
 
     if (!_isOnline()) {
       return CachedResource(
-        data: buildOverview(cached),
+        data: buildOverview(cached, nowUtc: now),
         origin: cached != null ? DataOrigin.staleCache : DataOrigin.localReference,
         fetchedAtUtc: cached?.syncedAtUtc,
         validUntilUtc: cached?.syncedAtUtc.add(ttl),
@@ -82,7 +83,7 @@ class MarketRepository {
         atUtc: res.value.syncedAtUtc,
       );
       return CachedResource(
-        data: buildOverview(res.value),
+        data: buildOverview(res.value, nowUtc: now),
         origin: DataOrigin.live,
         fetchedAtUtc: res.value.syncedAtUtc,
         validUntilUtc: res.value.syncedAtUtc.add(ttl),
@@ -91,7 +92,7 @@ class MarketRepository {
 
     final failure = (res as Failure<LiveMarketCachePayload>).error;
     return CachedResource(
-      data: buildOverview(cached),
+      data: buildOverview(cached, nowUtc: now),
       origin: cached != null ? DataOrigin.staleCache : DataOrigin.localReference,
       fetchedAtUtc: cached?.syncedAtUtc,
       validUntilUtc: cached?.syncedAtUtc.add(ttl),
@@ -99,7 +100,11 @@ class MarketRepository {
     );
   }
 
-  MarketOverviewModel buildOverview(LiveMarketCachePayload? payload) {
+  MarketOverviewModel buildOverview(
+    LiveMarketCachePayload? payload, {
+    DateTime? nowUtc,
+  }) {
+    final now = nowUtc ?? DateTime.now().toUtc();
     const ref = CeasaReferenceDb.referenceSeries;
     const labels = CeasaReferenceDb.fallbackDayLabels;
     final usdRef = ref['usd']!;
@@ -127,6 +132,15 @@ class MarketRepository {
       return 'flat';
     }
 
+    String? fmtDateBr(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return null;
+      final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+      if (iso != null) {
+        return '${iso.group(3)}/${iso.group(2)}/${iso.group(1)}';
+      }
+      return raw.trim();
+    }
+
     String fmtUsd(double val) =>
         'US\$ ${NumberFormat('#,##0', 'pt_BR').format(val.round())}';
 
@@ -143,12 +157,26 @@ class MarketRepository {
 
     final usd = payload?.usd;
     final eur = payload?.eur;
+
+    // "Ao vivo" so vale para leitura do ultimo dia util; antes disso, a data.
+    String fxStatus(RawCurrencyQuote? quote) {
+      if (quote == null || quote.bid <= 0) return 'Referência';
+      final date = quote.createdAt ?? payload?.syncedAtUtc.toIso8601String();
+      return BusinessDays.isCurrentQuote(date, nowUtc: now)
+          ? 'Ao vivo'
+          : 'Cotação de ${fmtDateBr(date)}';
+    }
+
+    String fxSource(RawCurrencyQuote? quote) => quote == null || quote.bid <= 0
+        ? 'Referência local offline'
+        : '${fxStatus(quote)} · AwesomeAPI (15 dias)';
+
     final currencies = [
       MarketQuoteModel(
         id: 'fx-usd',
         group: MarketGroupKind.currency,
         name: 'Dólar (USD)',
-        badge: isLiveFx ? 'Moeda · Ao vivo' : 'Moeda · Referência',
+        badge: 'Moeda · ${fxStatus(usd)}',
         region: 'Estados Unidos (USD)',
         unit: '1 USD em BRL',
         price: _brl2.format(usdBid),
@@ -160,7 +188,7 @@ class MarketRepository {
         trend: trendFromPct(usdPct),
         plainMeaning:
             'Câmbio comercial usado para exportação e compra de insumos importados.',
-        sourceLabel: isLiveFx ? 'Ao vivo · AwesomeAPI (15 dias)' : 'Referência local offline',
+        sourceLabel: fxSource(usd),
         isLiveApi: isLiveFx,
         series: (usd != null && usd.history7d.length >= 2)
             ? usd.history7d
@@ -170,7 +198,7 @@ class MarketRepository {
         id: 'fx-eur',
         group: MarketGroupKind.currency,
         name: 'Euro (EUR)',
-        badge: eur != null ? 'Moeda · Ao vivo' : 'Moeda · Referência',
+        badge: 'Moeda · ${fxStatus(eur)}',
         region: 'União Europeia (EUR)',
         unit: '1 EUR em BRL',
         price: _brl2.format(eurBid),
@@ -182,24 +210,13 @@ class MarketRepository {
         trend: trendFromPct(eurPct),
         plainMeaning:
             'Referência para exportadores de café, frutas e gengibre para a Europa.',
-        sourceLabel: eur != null
-            ? 'Ao vivo · AwesomeAPI (15 dias)'
-            : 'Referência local offline',
+        sourceLabel: fxSource(eur),
         isLiveApi: eur != null,
         series: (eur != null && eur.history7d.length >= 2)
             ? eur.history7d
             : pts(eurRef, _brl2.format),
       ),
     ];
-
-    String? fmtDateBr(String? raw) {
-      if (raw == null || raw.trim().isEmpty) return null;
-      final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
-      if (iso != null) {
-        return '${iso.group(3)}/${iso.group(2)}/${iso.group(1)}';
-      }
-      return raw.trim();
-    }
 
     String? fmtDateShort(String? raw) {
       if (raw == null || raw.trim().isEmpty) return null;
@@ -271,19 +288,38 @@ class MarketRepository {
             usdNote,
           ].join(' · ');
 
+      final dateShort = fmtDateShort(liveSeries?.quoteDate);
+      final isWeekly = liveSeries?.isWeeklyReference ?? false;
+      final isCurrent = !isWeekly &&
+          BusinessDays.isCurrentQuote(liveSeries?.quoteDate, nowUtc: now);
+      final statusLabel = isWeekly
+          ? 'Ref. semanal${dateBr != null ? ' de $dateBr' : ''}'
+          : isCurrent
+              ? 'Ao vivo'
+              : (dateBr != null ? 'Cotação de $dateBr' : 'Última cotação salva');
+      final pct = liveSeries?.dailyPctChange;
+      final String variationLabel;
+      if (isWeekly) {
+        variationLabel = dateShort != null ? 'Semanal · $dateShort' : 'Semanal';
+      } else if (pct != null) {
+        variationLabel = isCurrent || dateShort == null
+            ? fmtPct(pct)
+            : '${fmtPct(pct)} · $dateShort';
+      } else {
+        variationLabel = dateBr ?? 'Sem data';
+      }
+
       return MarketQuoteModel(
         id: id,
         group: MarketGroupKind.national,
         name: name,
-        badge: 'Ao vivo · $unit',
-        region: region,
+        badge: '$statusLabel · $unit',
+        region: liveSeries?.regionLabel ?? region,
         unit: unit,
         price: fmt(val),
         rawValue: val,
         secondaryValueLabel: usdNote,
-        variationLabel: liveSeries?.dailyPctChange != null
-            ? fmtPct(liveSeries!.dailyPctChange)
-            : (dateBr ?? 'Atualizado'),
+        variationLabel: variationLabel,
         trend: trendFromPct(liveSeries?.dailyPctChange),
         plainMeaning: meaning,
         sourceLabel: liveSeries?.sourceLabel ?? defaultSource,
@@ -415,23 +451,29 @@ class MarketRepository {
           price: '${fmtUsd(usdPerTon)} / t',
           rawValue: usdPerTon,
           secondaryValueLabel: '≈ ${_brl0.format(usdPerTon * usdBid)} / t',
-          variationLabel: fmtPct(source.dailyPctChange),
+          variationLabel: BusinessDays.isCurrentQuote(
+            source.quoteDate,
+            nowUtc: now,
+          )
+              ? fmtPct(source.dailyPctChange)
+              : (fmtDateShort(source.quoteDate) ?? 'Sem data'),
           trend: trendFromPct(source.dailyPctChange),
           plainMeaning:
               'Paridade de exportação calculada a partir do valor em dólar CEPEA.',
           sourceLabel: '${source.sourceLabel} + AwesomeAPI',
           isLiveApi: true,
           isUsdSeries: true,
-          series: source.history
-              .map(
-                (pt) => MarketChartPoint(
+          // Cada dia usa o dolar daquele dia, publicado junto com o indicador.
+          series: [
+            for (final pt in source.history)
+              if ((pt.usdValue ?? 0) > 0)
+                MarketChartPoint(
                   label: pt.label,
-                  value: (pt.value / usdBid) * _kgPerTonOverSaca,
+                  value: pt.usdValue! * _kgPerTonOverSaca,
                   formattedValue:
-                      '${fmtUsd((pt.value / usdBid) * _kgPerTonOverSaca)} / t',
+                      '${fmtUsd(pt.usdValue! * _kgPerTonOverSaca)} / t',
                 ),
-              )
-              .toList(growable: false),
+          ],
         ),
       );
     }
@@ -452,7 +494,7 @@ class MarketRepository {
       id: 'ext-soja-ton',
       name: 'Soja (Exportação)',
       source: payload?.cepeaSojaParanagua,
-      region: 'Porto de Paranaguá',
+      region: payload?.cepeaSojaParanagua?.regionLabel ?? 'Porto de Paranaguá',
     );
 
     final syncedTime = payload?.syncedAtUtc.subtract(const Duration(hours: 3));
@@ -464,7 +506,6 @@ class MarketRepository {
       currencies: currencies,
       nationalQuotes: national,
       exteriorQuotes: exterior,
-      ceasaItems: CeasaReferenceDb.ceasaPreviewItems,
       ceasaSnapshot: payload?.ceasaSnapshot,
       liveFxSynced: isLiveFx,
       liveAgroSynced: hasLiveAgro,

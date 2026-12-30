@@ -13,8 +13,14 @@ import 'rain_and_lightning_layer.dart';
 import 'sky_celestial_layer.dart';
 import 'sky_fallback_layers.dart';
 import 'sky_shader_palette.dart';
+import 'volumetric_sky_layer.dart';
 
-/// Fundo atmosferico full-bleed (doc 09 + OS-1..OS-4):
+/// Fundo atmosferico full-bleed.
+///
+/// Usa o ceu volumetrico ([VolumetricSkyLayer]) em todos os niveis: animado em
+/// `high` e `balanced`, imagem parada em `eco` e `minimal`. As camadas abaixo
+/// (doc 09 + OS-1..OS-4) ficam de reserva para aparelhos que nao conseguem
+/// carregar os shaders novos:
 /// - **Tier 0 (`minimal`)**: `disableAnimations`, gradiente e overlays estaticos (0 tickers);
 /// - **Tier 1 (`eco`)**: offline / Economia Rural, `AnimatedContainer` 950ms + nuvens/lua estaticas (0 tickers);
 /// - **Tier 2 (`balanced`)**: shader GLSL 3 oitavas, 24 FPS nuvens, 45 FPS chuva/raios (0.72x);
@@ -36,6 +42,9 @@ class WeatherSkyBackground extends StatefulWidget {
     this.tiltService,
     this.overrideParallaxOffset,
     this.onActiveTierChanged,
+    this.contentVeil = 0,
+    this.debugNow,
+    this.lockTier = false,
   });
 
   final Widget child;
@@ -49,6 +58,15 @@ class WeatherSkyBackground extends StatefulWidget {
   final DeviceTiltService? tiltService;
   final Offset? overrideParallaxOffset;
   final ValueChanged<AtmosphereQualityTier>? onActiveTierChanged;
+
+  /// Veu sobre o ceu (0 a 1) em telas com texto fora de cartoes.
+  final double contentVeil;
+
+  /// Horario fixo da cena, para testes e capturas.
+  final DateTime? debugNow;
+
+  /// Desliga a queda automatica de qualidade, para testes e medicoes.
+  final bool lockTier;
 
   @override
   State<WeatherSkyBackground> createState() => _WeatherSkyBackgroundState();
@@ -66,6 +84,7 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
   late final DeviceTiltService _tiltService;
   StreamSubscription<DeviceTiltReading>? _tiltSub;
 
+  SkySceneAssets? _volumetric = SkySceneAssets.instance;
   ui.FragmentShader? _shader;
   Ticker? _ticker;
   bool _shaderLoading = false;
@@ -145,6 +164,15 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
       _parallaxBridge.value = widget.overrideParallaxOffset!;
     }
     WidgetsBinding.instance.addObserver(this);
+    if (_volumetric == null) {
+      unawaited(
+        SkySceneAssets.load().then((assets) {
+          if (!mounted || assets == null) return;
+          _ticker?.stop();
+          setState(() => _volumetric = assets);
+        }),
+      );
+    }
   }
 
   @override
@@ -219,7 +247,9 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
     if (!wantPrecip && _lightningBridge.value.alpha > 0) {
       _lightningBridge.value = LightningPulse.idle;
     }
-    if (tier.useShader) {
+    if (_volumetric != null) {
+      _ticker?.stop();
+    } else if (tier.useShader) {
       _ensureShaderIfAllowed();
     } else {
       _ticker?.stop();
@@ -288,7 +318,10 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
 
   void _syncTickerState() {
     final tier = _effectiveTier(context);
-    if (!_appActive || !tier.useShader || _shader == null) {
+    if (_volumetric != null ||
+        !_appActive ||
+        !tier.useShader ||
+        _shader == null) {
       _ticker?.stop();
       return;
     }
@@ -324,6 +357,77 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
         _programLoadFailed = true;
         _shaderLoading = false;
       }),
+    );
+  }
+
+  /// O aparelho nao acompanhou o ceu atual: cai um nivel de qualidade.
+  void _downgradeTier() {
+    if (!mounted) return;
+    final next = switch (_effectiveTier(context).tier) {
+      AtmosphereQualityTier.high => AtmosphereQualityTier.balanced,
+      AtmosphereQualityTier.balanced => AtmosphereQualityTier.eco,
+      _ => null,
+    };
+    if (next == null) return;
+    setState(() => _maxTierCap = next);
+    _reportTierIfChanged(next);
+    _syncTiltSensor();
+  }
+
+  Widget _buildVolumetric(
+    BuildContext context,
+    SkySceneAssets assets,
+    WeatherAtmosphereState atmo,
+    AtmosphereQualityTierConfig tier,
+  ) {
+    final allowFlashes = widget.accessibility.allowLightningFlashes(
+      osDisableAnimations: MediaQuery.disableAnimationsOf(context),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: VolumetricSkyLayer(
+              assets: assets,
+              atmosphere: atmo,
+              window: widget.solarWindow ?? SolarWindow.fallback,
+              tier: tier.tier,
+              animate: tier.useShader,
+              allowFlashes: allowFlashes,
+              targetFps: tier.cloudTargetFps,
+              glassDrops:
+                  widget.accessibility.comfortMode == AnimationComfortMode.full,
+              veil: widget.contentVeil,
+              veilColor: context.mcColors.bgPage,
+              heroBottomDy: MediaQuery.paddingOf(context).top + 242,
+              parallax: _parallaxBridge,
+              onTooSlow: widget.lockTier ? null : _downgradeTier,
+              nowOverride: widget.debugNow,
+            ),
+          ),
+        ),
+        if (atmo.hasHail && tier.useShader)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RainAndLightningLayer(
+                intensity: atmo.rainIntensity,
+                hasRain: true,
+                hasHail: true,
+                hailOnly: true,
+                hasLightning: false,
+                windTiltDeg: atmo.windTiltDeg,
+                solarPhase: atmo.solarPhase,
+                isLightTheme: false,
+                densityScale: tier.rainDensityScale,
+                targetFps: tier.rainTargetFps,
+                lightningBridge: _lightningBridge,
+                lightningTint: Colors.white,
+                parallaxListenable: _parallaxBridge,
+              ),
+            ),
+          ),
+        widget.child,
+      ],
     );
   }
 
@@ -410,6 +514,10 @@ class _WeatherSkyBackgroundState extends State<WeatherSkyBackground>
     final isLight = !context.isDarkMode;
     final atmo = _effectiveAtmosphere;
     final tier = _effectiveTier(context);
+    final volumetric = _volumetric;
+    if (volumetric != null) {
+      return _buildVolumetric(context, volumetric, atmo, tier);
+    }
     final colors = WeatherSkyPalette.gradientFor(
       condition: atmo.condition,
       phase: atmo.solarPhase,

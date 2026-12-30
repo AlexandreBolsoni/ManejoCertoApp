@@ -587,7 +587,7 @@ class PushNotificationService {
     if (cats.weatherChanges) {
       final upcomingRainSlot = snapshot.hourlySlots
           .take(4)
-          .where((s) => s.rainMm >= 2.0 || s.rainProbPct >= 75 || s.weatherCode >= 95)
+          .where((s) => s.rainMm >= 2.0 || (s.rainProbPct ?? 0) >= 75 || s.weatherCode >= 95)
           .firstOrNull;
       if (snapshot.lightningRisk.activeNow || snapshot.lightningRisk.upcomingSoon) {
         if (isCategoryReady('weather_storm')) {
@@ -605,7 +605,7 @@ class PushNotificationService {
         final sent = await showLocalNotification(
           title: 'Chuva prevista em ${snapshot.city}',
           body:
-              'Chance de ${upcomingRainSlot.rainProbPct}% por volta das ${upcomingRainSlot.hour24.toString().padLeft(2, '0')}h. Planeje pulverizações e colheita.',
+              '${upcomingRainSlot.rainProbPct == null ? 'Previsão de ${upcomingRainSlot.rainMm.toStringAsFixed(1).replaceAll('.', ',')} mm' : 'Chance de ${upcomingRainSlot.rainProbPct}%'} por volta das ${upcomingRainSlot.hour24.toString().padLeft(2, '0')}h. Planeje pulverizações e colheita.',
           category: 'weather',
           route: AppRoutes.today,
           dedupKey: 'rain_${snapshot.id}_${now.year}_${now.month}_${now.day}_${upcomingRainSlot.hour24}',

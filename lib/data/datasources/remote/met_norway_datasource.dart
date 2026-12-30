@@ -9,6 +9,7 @@ import '../../../core/utils/alert_time_parser.dart';
 import '../../../core/utils/input_sanitizer.dart';
 import '../../../core/utils/result.dart';
 import '../../models/weather_models.dart';
+import '../../sync/weather_triangulation_service.dart';
 
 /// Resultado normalizado do fallback MET Norway Locationforecast 2.0.
 class MetNorwayParsedForecast {
@@ -32,7 +33,7 @@ class MetNorwayParsedForecast {
   final double currentTempC;
   final int humidityPct;
   final double dewPointC;
-  final int pressureHpa;
+  final int? pressureHpa;
   final double windSpeedKmh;
   final int windDirectionDeg;
   final int cloudCoverPct;
@@ -156,19 +157,18 @@ class MetNorwayDataSource {
       }
 
       final raw = response.data as Map<String, dynamic>;
+      final parsed = parseCompleteResponse(
+        raw,
+        nowUtc: now,
+        expiresAtUtc: nextAllowed,
+      );
       _cacheByCoord[coordKey] = _MetNorwayCacheMeta(
         nextAllowedFetchUtc: nextAllowed,
         lastModifiedHeader: lastModHeader,
         lastPayload: raw,
       );
 
-      return Success(
-        parseCompleteResponse(
-          raw,
-          nowUtc: now,
-          expiresAtUtc: nextAllowed,
-        ),
-      );
+      return Success(parsed);
     } catch (error) {
       return Failure(_client.mapError(error));
     }
@@ -209,13 +209,13 @@ class MetNorwayDataSource {
     final todayDateUtc = DateTime.utc(nowBrt.year, nowBrt.month, nowBrt.day);
 
     final slots = <HourlyWeatherSlot>[];
-    double currentTempC = 22.0;
-    int currentHumidityPct = 65;
-    double currentDewPointC = 15.0;
-    int currentPressureHpa = 1013;
-    double currentWindKmh = 5.0;
+    double currentTempC = 0;
+    int currentHumidityPct = 0;
+    double currentDewPointC = 0;
+    int? currentPressureHpa;
+    double currentWindKmh = 0;
     int currentWindDir = 0;
-    int currentCloudCover = 50;
+    int currentCloudCover = 0;
     var hasCurrent = false;
     var todayRainMm = 0.0;
     var tomorrowRainMm = 0.0;
@@ -250,8 +250,7 @@ class MetNorwayDataSource {
           InputSanitizer.parseDouble(details['dew_point_temperature']) ??
               Psychrometrics.calculateDewPointC(tempC, rh.toDouble());
       final pressure =
-          InputSanitizer.parseDouble(details['air_pressure_at_sea_level'])?.round() ??
-              1013;
+          InputSanitizer.parseDouble(details['air_pressure_at_sea_level'])?.round();
       final cloud =
           (InputSanitizer.parseDouble(details['cloud_area_fraction']) ?? 0)
               .round()
@@ -308,19 +307,28 @@ class MetNorwayDataSource {
           tempC: (tempC * 10).round() / 10,
           humidityPct: rh,
           rainMm: rainMm,
-          rainProbPct: rainMm >= 0.3 ? 75 : (rainMm > 0 ? 45 : 15),
+          // A fonte nao publica probabilidade de chuva fora da regiao nordica.
+          rainProbPct: null,
           windKmh: windKmh,
           windGustKmh: gustKmh,
           windDirectionDeg: windDir,
           dewPointC: (dewPointC * 10).round() / 10,
           vpdKpa: vpdKpa != null ? (vpdKpa * 100).round() / 100 : null,
-          weatherCode: _symbolToWmoCode(symbolCode, rainMm: rainMm, cloudPct: cloud),
+          weatherCode: WeatherTriangulationService.resolveConsistentWmoCode(
+            code: _symbolToWmoCode(symbolCode, rainMm: rainMm, cloudPct: cloud),
+            rainMm: rainMm,
+            cloudCoverPct: cloud,
+          ),
           isNight: isNight,
           cloudCoverPct: cloud,
           modelsCount: 1,
           rainModelsWetCount: rainMm >= 0.3 ? 1 : 0,
         ),
       );
+    }
+
+    if (!hasCurrent) {
+      throw const FormatException('MET Norway sem leituras utilizaveis.');
     }
 
     return MetNorwayParsedForecast(
@@ -352,8 +360,8 @@ class MetNorwayDataSource {
     if (s.contains('lightrain') || s.contains('drizzle')) return 51;
     if (s.contains('rain') || rainMm >= 0.4) return 61;
     if (s.contains('fog')) return 45;
-    if (s.contains('cloudy') || cloudPct >= 80) return 3;
     if (s.contains('partlycloudy') || s.contains('fair')) return 2;
+    if (s.contains('cloudy') || cloudPct >= 80) return 3;
     if (s.contains('clearsky')) return 0;
     return 2;
   }

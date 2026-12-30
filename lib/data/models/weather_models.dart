@@ -141,7 +141,7 @@ class HourlyWeatherSlot {
       tempC: InputSanitizer.parseDouble(json['tempC']) ?? 0,
       humidityPct: InputSanitizer.parseInt(json['humidityPct']) ?? 0,
       rainMm: InputSanitizer.parseDouble(json['rainMm']) ?? 0,
-      rainProbPct: InputSanitizer.parseInt(json['rainProbPct']) ?? 0,
+      rainProbPct: InputSanitizer.parseInt(json['rainProbPct']),
       windKmh: InputSanitizer.parseDouble(json['windKmh']) ?? 0,
       weatherCode: InputSanitizer.parseInt(json['weatherCode']) ?? 2,
       isNight: json['isNight'] == true,
@@ -169,7 +169,9 @@ class HourlyWeatherSlot {
   final double tempC;
   final int humidityPct;
   final double rainMm;
-  final int rainProbPct;
+
+  /// Nulo quando a fonte nao informa a probabilidade (ex.: MET Norway).
+  final int? rainProbPct;
   final double windKmh;
   final int weatherCode;
   final bool isNight;
@@ -242,7 +244,7 @@ class DailyForecastItem {
       dateIso: (json['dateIso'] ?? '').toString(),
       dayLabel: (json['dayLabel'] ?? '').toString(),
       iconName: (json['iconName'] ?? 'cloudSun').toString(),
-      rainProbPct: InputSanitizer.parseInt(json['rainProbPct']) ?? 0,
+      rainProbPct: InputSanitizer.parseInt(json['rainProbPct']),
       rainSumMm: InputSanitizer.parseDouble(json['rainSumMm']) ?? 0,
       minTempC: InputSanitizer.parseInt(json['minTempC']) ?? 0,
       maxTempC: InputSanitizer.parseInt(json['maxTempC']) ?? 0,
@@ -258,7 +260,9 @@ class DailyForecastItem {
   final String dateIso;
   final String dayLabel;
   final String iconName;
-  final int rainProbPct;
+
+  /// Nulo quando a fonte nao informa a probabilidade (ex.: MET Norway).
+  final int? rainProbPct;
   final double rainSumMm;
   final int minTempC;
   final int maxTempC;
@@ -286,51 +290,18 @@ class DailyForecastItem {
       };
 }
 
+/// Local de uma estacao INMET, apenas para marcar no mapa. Nao carrega medicao:
+/// o app nao tem leitura real dessas estacoes.
 @immutable
-class InmetStationTelemetry {
-  const InmetStationTelemetry({
+class InmetStationReference {
+  const InmetStationReference({
     required this.stationCode,
     required this.stationName,
     required this.municipality,
     required this.uf,
     required this.latitude,
     required this.longitude,
-    required this.distanceKm,
-    required this.temperatureC,
-    required this.humidityPct,
-    required this.dewPointC,
-    required this.pressureHpa,
-    required this.windSpeedKmh,
-    required this.windGustKmh,
-    required this.windDirectionDeg,
-    required this.solarRadiationKj,
-    required this.rainLastHourMm,
-    required this.rain24hMm,
-    required this.measuredAt,
   });
-
-  factory InmetStationTelemetry.fromJson(Map<String, dynamic> json) {
-    return InmetStationTelemetry(
-      stationCode: (json['stationCode'] ?? '').toString(),
-      stationName: (json['stationName'] ?? '').toString(),
-      municipality: (json['municipality'] ?? '').toString(),
-      uf: (json['uf'] ?? '').toString(),
-      latitude: InputSanitizer.parseDouble(json['latitude']) ?? 0,
-      longitude: InputSanitizer.parseDouble(json['longitude']) ?? 0,
-      distanceKm: InputSanitizer.parseDouble(json['distanceKm']) ?? 0,
-      temperatureC: InputSanitizer.parseDouble(json['temperatureC']) ?? 0,
-      humidityPct: InputSanitizer.parseInt(json['humidityPct']) ?? 0,
-      dewPointC: InputSanitizer.parseDouble(json['dewPointC']) ?? 0,
-      pressureHpa: InputSanitizer.parseInt(json['pressureHpa']) ?? 1013,
-      windSpeedKmh: InputSanitizer.parseDouble(json['windSpeedKmh']) ?? 0,
-      windGustKmh: InputSanitizer.parseDouble(json['windGustKmh']) ?? 0,
-      windDirectionDeg: InputSanitizer.parseInt(json['windDirectionDeg']) ?? 0,
-      solarRadiationKj: InputSanitizer.parseDouble(json['solarRadiationKj']) ?? 0,
-      rainLastHourMm: InputSanitizer.parseDouble(json['rainLastHourMm']) ?? 0,
-      rain24hMm: InputSanitizer.parseDouble(json['rain24hMm']) ?? 0,
-      measuredAt: (json['measuredAt'] ?? '').toString(),
-    );
-  }
 
   final String stationCode;
   final String stationName;
@@ -338,157 +309,6 @@ class InmetStationTelemetry {
   final String uf;
   final double latitude;
   final double longitude;
-  final double distanceKm;
-  final double temperatureC;
-  final int humidityPct;
-  final double dewPointC;
-  final int pressureHpa;
-  final double windSpeedKmh;
-  final double windGustKmh;
-  final int windDirectionDeg;
-  final double solarRadiationKj;
-  final double rainLastHourMm;
-  final double rain24hMm;
-  final String measuredAt;
-
-  InmetStationTelemetry copyWith({
-    double? distanceKm,
-    double? temperatureC,
-    int? humidityPct,
-    double? dewPointC,
-    int? pressureHpa,
-    double? windSpeedKmh,
-    String? measuredAt,
-  }) {
-    return InmetStationTelemetry(
-      stationCode: stationCode,
-      stationName: stationName,
-      municipality: municipality,
-      uf: uf,
-      latitude: latitude,
-      longitude: longitude,
-      distanceKm: distanceKm ?? this.distanceKm,
-      temperatureC: temperatureC ?? this.temperatureC,
-      humidityPct: humidityPct ?? this.humidityPct,
-      dewPointC: dewPointC ?? this.dewPointC,
-      pressureHpa: pressureHpa ?? this.pressureHpa,
-      windSpeedKmh: windSpeedKmh ?? this.windSpeedKmh,
-      windGustKmh: windGustKmh,
-      windDirectionDeg: windDirectionDeg,
-      solarRadiationKj: solarRadiationKj,
-      rainLastHourMm: rainLastHourMm,
-      rain24hMm: rain24hMm,
-      measuredAt: measuredAt ?? this.measuredAt,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'stationCode': stationCode,
-        'stationName': stationName,
-        'municipality': municipality,
-        'uf': uf,
-        'latitude': latitude,
-        'longitude': longitude,
-        'distanceKm': distanceKm,
-        'temperatureC': temperatureC,
-        'humidityPct': humidityPct,
-        'dewPointC': dewPointC,
-        'pressureHpa': pressureHpa,
-        'windSpeedKmh': windSpeedKmh,
-        'windGustKmh': windGustKmh,
-        'windDirectionDeg': windDirectionDeg,
-        'solarRadiationKj': solarRadiationKj,
-        'rainLastHourMm': rainLastHourMm,
-        'rain24hMm': rain24hMm,
-        'measuredAt': measuredAt,
-      };
-}
-
-@immutable
-class AnaHydroStationTelemetry {
-  const AnaHydroStationTelemetry({
-    required this.stationCode,
-    required this.stationName,
-    required this.riverName,
-    required this.basinName,
-    required this.municipality,
-    required this.uf,
-    required this.riverLevelCm,
-    required this.alertLevelCm,
-    required this.flowRateM3s,
-    required this.accumulatedRain24hMm,
-    required this.accumulatedRain72hMm,
-    required this.hydroStatus,
-    required this.measuredAt,
-  });
-
-  factory AnaHydroStationTelemetry.fromJson(Map<String, dynamic> json) {
-    return AnaHydroStationTelemetry(
-      stationCode: (json['stationCode'] ?? '').toString(),
-      stationName: (json['stationName'] ?? '').toString(),
-      riverName: (json['riverName'] ?? '').toString(),
-      basinName: (json['basinName'] ?? '').toString(),
-      municipality: (json['municipality'] ?? '').toString(),
-      uf: (json['uf'] ?? '').toString(),
-      riverLevelCm: InputSanitizer.parseInt(json['riverLevelCm']) ?? 0,
-      alertLevelCm: InputSanitizer.parseInt(json['alertLevelCm']) ?? 0,
-      flowRateM3s: InputSanitizer.parseDouble(json['flowRateM3s']) ?? 0,
-      accumulatedRain24hMm:
-          InputSanitizer.parseDouble(json['accumulatedRain24hMm']) ?? 0,
-      accumulatedRain72hMm:
-          InputSanitizer.parseDouble(json['accumulatedRain72hMm']) ?? 0,
-      hydroStatus: (json['hydroStatus'] ?? 'Normal').toString(),
-      measuredAt: (json['measuredAt'] ?? '').toString(),
-    );
-  }
-
-  final String stationCode;
-  final String stationName;
-  final String riverName;
-  final String basinName;
-  final String municipality;
-  final String uf;
-  final int riverLevelCm;
-  final int alertLevelCm;
-  final double flowRateM3s;
-  final double accumulatedRain24hMm;
-  final double accumulatedRain72hMm;
-  final String hydroStatus;
-  final String measuredAt;
-
-  AnaHydroStationTelemetry copyWith({double? accumulatedRain24hMm}) {
-    return AnaHydroStationTelemetry(
-      stationCode: stationCode,
-      stationName: stationName,
-      riverName: riverName,
-      basinName: basinName,
-      municipality: municipality,
-      uf: uf,
-      riverLevelCm: riverLevelCm,
-      alertLevelCm: alertLevelCm,
-      flowRateM3s: flowRateM3s,
-      accumulatedRain24hMm: accumulatedRain24hMm ?? this.accumulatedRain24hMm,
-      accumulatedRain72hMm: accumulatedRain72hMm,
-      hydroStatus: hydroStatus,
-      measuredAt: measuredAt,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'stationCode': stationCode,
-        'stationName': stationName,
-        'riverName': riverName,
-        'basinName': basinName,
-        'municipality': municipality,
-        'uf': uf,
-        'riverLevelCm': riverLevelCm,
-        'alertLevelCm': alertLevelCm,
-        'flowRateM3s': flowRateM3s,
-        'accumulatedRain24hMm': accumulatedRain24hMm,
-        'accumulatedRain72hMm': accumulatedRain72hMm,
-        'hydroStatus': hydroStatus,
-        'measuredAt': measuredAt,
-      };
 }
 
 @immutable
@@ -615,7 +435,7 @@ class TriangulationReport {
       triangulatedRainMm:
           InputSanitizer.parseDouble(json['triangulatedRainMm']) ?? 0,
       triangulatedPressureHpa:
-          InputSanitizer.parseInt(json['triangulatedPressureHpa']) ?? 1013,
+          InputSanitizer.parseInt(json['triangulatedPressureHpa']),
       methodLabel: (json['methodLabel'] ?? '').toString(),
       sources: sources,
     );
@@ -627,7 +447,7 @@ class TriangulationReport {
   final int triangulatedHumidityPct;
   final double triangulatedWindKmh;
   final double triangulatedRainMm;
-  final int triangulatedPressureHpa;
+  final int? triangulatedPressureHpa;
   final String methodLabel;
   final List<TriangulationSourceWeight> sources;
 
@@ -723,9 +543,6 @@ class IntegratedWeatherSnapshot {
     required this.lowTempC,
     required this.hourlySlots,
     required this.daily,
-    required this.inmetStation,
-    required this.nearbyStations,
-    required this.anaHydro,
     required this.embrapa,
     required this.triangulation,
     required this.officialAlerts,
@@ -744,7 +561,6 @@ class IntegratedWeatherSnapshot {
   factory IntegratedWeatherSnapshot.fromJson(Map<String, dynamic> json) {
     final hourlyRaw = json['hourlySlots'];
     final dailyRaw = json['daily'];
-    final nearbyRaw = json['nearbyStations'];
     final alertsRaw = json['officialAlerts'];
     final providersRaw = json['providers'];
     final syncedRaw = json['syncedAtIso'];
@@ -782,13 +598,13 @@ class IntegratedWeatherSnapshot {
       humidityPct: InputSanitizer.parseInt(json['humidityPct']) ?? 0,
       dewPointC: InputSanitizer.parseDouble(json['dewPointC']) ?? 0,
       deltaTStullC: InputSanitizer.parseDouble(json['deltaTStullC']) ?? 0,
-      pressureHpa: InputSanitizer.parseInt(json['pressureHpa']) ?? 1013,
+      pressureHpa: InputSanitizer.parseInt(json['pressureHpa']),
       windSpeedKmh: InputSanitizer.parseDouble(json['windSpeedKmh']) ?? 0,
       windGustKmh: InputSanitizer.parseDouble(json['windGustKmh']) ?? 0,
       windDirectionDeg: InputSanitizer.parseInt(json['windDirectionDeg']) ?? 0,
       windCardinal: (json['windCardinal'] ?? 'N').toString(),
-      uvIndex: InputSanitizer.parseInt(json['uvIndex']) ?? 0,
-      visibilityKm: InputSanitizer.parseInt(json['visibilityKm']) ?? 10,
+      uvIndex: InputSanitizer.parseInt(json['uvIndex']),
+      visibilityKm: InputSanitizer.parseInt(json['visibilityKm']),
       todayRainMm: InputSanitizer.parseDouble(json['todayRainMm']) ?? 0,
       tomorrowRainMm: InputSanitizer.parseDouble(json['tomorrowRainMm']) ?? 0,
       et0Mm: InputSanitizer.parseDouble(json['et0Mm']) ?? 0,
@@ -808,22 +624,6 @@ class IntegratedWeatherSnapshot {
               .map(DailyForecastItem.fromJson)
               .toList(growable: false)
           : const [],
-      inmetStation: InmetStationTelemetry.fromJson(
-        json['inmetStation'] is Map<String, dynamic>
-            ? json['inmetStation'] as Map<String, dynamic>
-            : const {},
-      ),
-      nearbyStations: nearbyRaw is List
-          ? nearbyRaw
-              .whereType<Map<String, dynamic>>()
-              .map(InmetStationTelemetry.fromJson)
-              .toList(growable: false)
-          : const [],
-      anaHydro: AnaHydroStationTelemetry.fromJson(
-        json['anaHydro'] is Map<String, dynamic>
-            ? json['anaHydro'] as Map<String, dynamic>
-            : const {},
-      ),
       embrapa: EmbrapaAgritempoTelemetry.fromJson(
         json['embrapa'] is Map<String, dynamic>
             ? json['embrapa'] as Map<String, dynamic>
@@ -879,13 +679,15 @@ class IntegratedWeatherSnapshot {
   final int humidityPct;
   final double dewPointC;
   final double deltaTStullC;
-  final int pressureHpa;
+
+  /// Pressao, UV e visibilidade ficam nulos quando a fonte nao informa.
+  final int? pressureHpa;
   final double windSpeedKmh;
   final double windGustKmh;
   final int windDirectionDeg;
   final String windCardinal;
-  final int uvIndex;
-  final int visibilityKm;
+  final int? uvIndex;
+  final int? visibilityKm;
   final double todayRainMm;
   final double tomorrowRainMm;
   final double et0Mm;
@@ -895,14 +697,18 @@ class IntegratedWeatherSnapshot {
   final int lowTempC;
   final List<HourlyWeatherSlot> hourlySlots;
   final List<DailyForecastItem> daily;
-  final InmetStationTelemetry inmetStation;
-  final List<InmetStationTelemetry> nearbyStations;
-  final AnaHydroStationTelemetry anaHydro;
   final EmbrapaAgritempoTelemetry embrapa;
   final TriangulationReport triangulation;
   final List<OfficialCivilDefenseAlert> officialAlerts;
   final LiveLightningTelemetry lightningRisk;
   final List<ApiProviderMetadata> providers;
+
+  /// Previsao da hora em que [instant] cai, no horario de Brasilia.
+  HourlyWeatherSlot? slotAt(DateTime instant) {
+    final brt = instant.toUtc().subtract(const Duration(hours: 3));
+    final hour = brt.toIso8601String().substring(0, 13);
+    return hourlySlots.where((s) => s.isoTime.startsWith(hour)).firstOrNull;
+  }
 
   IntegratedWeatherSnapshot copyWith({
     List<OfficialCivilDefenseAlert>? officialAlerts,
@@ -950,9 +756,6 @@ class IntegratedWeatherSnapshot {
       lowTempC: lowTempC,
       hourlySlots: hourlySlots,
       daily: daily,
-      inmetStation: inmetStation,
-      nearbyStations: nearbyStations,
-      anaHydro: anaHydro,
       embrapa: embrapa,
       triangulation: triangulation,
       officialAlerts: officialAlerts ?? this.officialAlerts,
@@ -1005,10 +808,6 @@ class IntegratedWeatherSnapshot {
         'hourlySlots':
             hourlySlots.map((e) => e.toJson()).toList(growable: false),
         'daily': daily.map((e) => e.toJson()).toList(growable: false),
-        'inmetStation': inmetStation.toJson(),
-        'nearbyStations':
-            nearbyStations.map((e) => e.toJson()).toList(growable: false),
-        'anaHydro': anaHydro.toJson(),
         'embrapa': embrapa.toJson(),
         'triangulation': triangulation.toJson(),
         'officialAlerts':

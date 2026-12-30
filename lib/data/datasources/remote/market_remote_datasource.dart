@@ -94,42 +94,45 @@ class MarketRemoteDataSource {
     final grainsFallback = grainsMap?['painelFallback'] is Map<String, dynamic>
         ? grainsMap!['painelFallback'] as Map<String, dynamic>
         : null;
+    final weeklySoja = RawCommoditySeries.tryFromWeeklyPanel(
+      grainsFallback?['soja'],
+      minValidValue: 10,
+    );
+    final weeklyMilho = RawCommoditySeries.tryFromWeeklyPanel(
+      grainsFallback?['milho'],
+      minValidValue: 10,
+    );
+    // O painel traz o trigo por saca de 60 kg; a tela mostra por tonelada.
+    final weeklyTrigo = RawCommoditySeries.tryFromWeeklyPanel(
+      grainsFallback?['trigo'],
+      minValidValue: 50,
+      perTon: true,
+    );
     final cepeaSoja = RawCommoditySeries.tryFromApiJson(
-          grainsMap?['sojaParanagua'] ?? grainsMap?['sojaParana'],
+          grainsMap?['sojaParanagua'],
           defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
           formatValue: _brlFormat.format,
           minValidValue: 10,
         ) ??
         RawCommoditySeries.tryFromApiJson(
-          grainsFallback?['soja'],
-          defaultSource: 'Painel Commodities',
+          grainsMap?['sojaParana'],
+          defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
           formatValue: _brlFormat.format,
           minValidValue: 10,
+          regionLabel: 'Paraná (PR)',
         );
     final cepeaMilho = RawCommoditySeries.tryFromApiJson(
-          grainsMap?['milhoCampinas'],
-          defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
-          formatValue: _brlFormat.format,
-          minValidValue: 10,
-        ) ??
-        RawCommoditySeries.tryFromApiJson(
-          grainsFallback?['milho'],
-          defaultSource: 'Painel Commodities',
-          formatValue: _brlFormat.format,
-          minValidValue: 10,
-        );
+      grainsMap?['milhoCampinas'],
+      defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
+      formatValue: _brlFormat.format,
+      minValidValue: 10,
+    );
     final cepeaTrigo = RawCommoditySeries.tryFromApiJson(
-          grainsMap?['trigoParana'],
-          defaultSource: 'CEPEA/ESALQ · proxy de insumo',
-          formatValue: _brlFormat.format,
-          minValidValue: 50,
-        ) ??
-        RawCommoditySeries.tryFromApiJson(
-          grainsFallback?['trigo'],
-          defaultSource: 'Painel Commodities',
-          formatValue: _brlFormat.format,
-          minValidValue: 50,
-        );
+      grainsMap?['trigoParana'],
+      defaultSource: 'CEPEA/ESALQ · proxy de insumo',
+      formatValue: _brlFormat.format,
+      minValidValue: 50,
+    );
 
     final milhoFallbackMap = grainsFallback?['milho'] is Map<String, dynamic>
         ? grainsFallback!['milho'] as Map<String, dynamic>
@@ -152,29 +155,54 @@ class MarketRemoteDataSource {
             ? livestockMap!['painelFallback'] as Map<String, dynamic>
             : null;
     final cepeaBoi = RawCommoditySeries.tryFromApiJson(
-          livestockMap?['cepeaSpot'] ?? livestockMap?['cepeaTerm'],
+          livestockMap?['cepeaSpot'],
           defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
           formatValue: _brlFormat.format,
           minValidValue: 50,
         ) ??
         RawCommoditySeries.tryFromApiJson(
-          livestockMap?['saoPaulo'] ?? livestockMap?['matoGrossoDoSul'],
+          livestockMap?['cepeaTerm'],
+          defaultSource: 'CEPEA/ESALQ (CC BY-NC 4.0)',
+          formatValue: _brlFormat.format,
+          minValidValue: 50,
+          regionLabel: 'São Paulo (SP) · a prazo',
+        ) ??
+        RawCommoditySeries.tryFromApiJson(
+          livestockMap?['saoPaulo'],
           defaultSource: 'AgroDoc AI (CC-BY-4.0)',
           formatValue: _brlFormat.format,
           minValidValue: 50,
+          regionLabel: 'São Paulo (SP)',
         ) ??
         RawCommoditySeries.tryFromApiJson(
-          livestockFallback?['boi'],
-          defaultSource: 'Painel Commodities',
+          livestockMap?['matoGrossoDoSul'],
+          defaultSource: 'AgroDoc AI (CC-BY-4.0)',
           formatValue: _brlFormat.format,
           minValidValue: 50,
+          regionLabel: 'Mato Grosso do Sul (MS)',
         );
+    // No boi, o proprio `painelFallback` ja e a cotacao.
+    final weeklyBoi = RawCommoditySeries.tryFromWeeklyPanel(
+      livestockFallback,
+      minValidValue: 50,
+    );
+
+    // Sem o indicador diario, vale o mais novo entre o ultimo valor salvo e a
+    // media semanal do painel.
+    final soja = cepeaSoja ??
+        RawCommoditySeries.newest(previous?.cepeaSojaParanagua, weeklySoja);
+    final milho = cepeaMilho ??
+        RawCommoditySeries.newest(previous?.cepeaMilhoCampinas, weeklyMilho);
+    final trigo = cepeaTrigo ??
+        RawCommoditySeries.newest(previous?.cepeaTrigoParana, weeklyTrigo);
+    final boi = cepeaBoi ??
+        RawCommoditySeries.newest(previous?.cepeaBoiSpot, weeklyBoi);
 
     final ceasaSnapshot = CeasaEsSnapshot.tryFromJson(ceasaMap);
 
     final updatedAt = (cepeaArabica?.quoteDate ??
-            cepeaSoja?.quoteDate ??
-            cepeaBoi?.quoteDate ??
+            soja?.quoteDate ??
+            boi?.quoteDate ??
             ceasaSnapshot?.quoteDate)
         ?.toString();
 
@@ -198,9 +226,9 @@ class MarketRemoteDataSource {
         usd: usd,
         eur: eur,
         liveAgroUpdatedAt: updatedAt ?? previous?.liveAgroUpdatedAt,
-        liveSojaPerSaca: cepeaSoja?.value ?? previous?.liveSojaPerSaca,
-        liveMilhoPerSaca: cepeaMilho?.value ?? previous?.liveMilhoPerSaca,
-        liveBoiGordoArroba: cepeaBoi?.value ?? previous?.liveBoiGordoArroba,
+        liveSojaPerSaca: soja?.value ?? previous?.liveSojaPerSaca,
+        liveMilhoPerSaca: milho?.value ?? previous?.liveMilhoPerSaca,
+        liveBoiGordoArroba: boi?.value ?? previous?.liveBoiGordoArroba,
         liveBoiMsValue: liveBoiMsValue ?? previous?.liveBoiMsValue,
         liveMilhoEsValue: liveMilhoEsValue ?? previous?.liveMilhoEsValue,
         liveMilhoEsDate: liveMilhoEsDate ?? previous?.liveMilhoEsDate,
@@ -208,10 +236,10 @@ class MarketRemoteDataSource {
         liveSojaEsDate: liveSojaEsDate ?? previous?.liveSojaEsDate,
         cepeaArabica: cepeaArabica ?? previous?.cepeaArabica,
         cepeaRobusta: cepeaRobusta ?? previous?.cepeaRobusta,
-        cepeaSojaParanagua: cepeaSoja ?? previous?.cepeaSojaParanagua,
-        cepeaMilhoCampinas: cepeaMilho ?? previous?.cepeaMilhoCampinas,
-        cepeaTrigoParana: cepeaTrigo ?? previous?.cepeaTrigoParana,
-        cepeaBoiSpot: cepeaBoi ?? previous?.cepeaBoiSpot,
+        cepeaSojaParanagua: soja,
+        cepeaMilhoCampinas: milho,
+        cepeaTrigoParana: trigo,
+        cepeaBoiSpot: boi,
         ceasaSnapshot: ceasaSnapshot ?? previous?.ceasaSnapshot,
         syncedAtUtc: DateTime.now().toUtc(),
       ),

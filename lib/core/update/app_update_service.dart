@@ -470,7 +470,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         installedVersion: installed.versionName,
         installedBuild: installed.versionCode,
         stage: AppUpdateStage.checking,
-        statusMessage: 'Consultando última versão no GitHub...',
+        statusMessage: 'Procurando atualização...',
         clearError: true,
       );
     } else {
@@ -502,7 +502,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(
           stage: AppUpdateStage.updateAvailable,
           availableRelease: latest,
-          statusMessage: 'Nova versão ${latest.tagName} disponível!',
+          clearStatus: true,
           dismissedBanner: false,
           clearError: true,
         );
@@ -510,7 +510,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(
           stage: AppUpdateStage.upToDate,
           clearRelease: true,
-          statusMessage: 'Você já está na versão mais recente (v${installed.versionName}).',
+          statusMessage: 'Você já usa a versão mais recente.',
           clearError: true,
         );
       }
@@ -604,7 +604,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
             state = state.copyWith(
               stage: AppUpdateStage.error,
               errorMessage:
-                  'O arquivo baixado falhou na verificação de segurança (SHA-256). Tente baixar novamente.',
+                  'O arquivo baixado não passou na verificação de segurança e foi apagado.',
             );
             return;
           }
@@ -618,8 +618,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(
           stage: AppUpdateStage.readyToInstall,
           downloadProgress: 1.0,
-          statusMessage:
-              'Atualização ${release.tagName} baixada! Toque em Instalar agora.',
+          clearStatus: true,
           clearError: true,
         );
       } else {
@@ -679,7 +678,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       state = state.copyWith(
         stage: AppUpdateStage.error,
         errorMessage:
-            'Não foi possível abrir o instalador automaticamente. Você pode baixar pelo GitHub Releases.',
+            'Não foi possível abrir o instalador. Tente de novo ou baixe pelo site.',
       );
     }
   }
@@ -690,7 +689,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     state = state.copyWith(
       stage: AppUpdateStage.updateAvailable,
       statusMessage:
-          'Após ativar "Permitir desta fonte", volte e toque em "Baixar e atualizar".',
+          'Após ativar "Permitir desta fonte", volte e toque em "Atualizar".',
     );
   }
 

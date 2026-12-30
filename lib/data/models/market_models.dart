@@ -18,6 +18,7 @@ class MarketChartPoint {
     required this.label,
     required this.value,
     required this.formattedValue,
+    this.usdValue,
   });
 
   factory MarketChartPoint.fromJson(Map<String, dynamic> json) {
@@ -25,6 +26,7 @@ class MarketChartPoint {
       label: (json['label'] ?? '').toString(),
       value: InputSanitizer.parseDouble(json['value']) ?? 0,
       formattedValue: (json['formattedValue'] ?? '').toString(),
+      usdValue: InputSanitizer.parseDouble(json['usdValue']),
     );
   }
 
@@ -32,10 +34,14 @@ class MarketChartPoint {
   final double value;
   final String formattedValue;
 
+  /// Valor em dolar publicado pela fonte para o mesmo dia.
+  final double? usdValue;
+
   Map<String, dynamic> toJson() => {
         'label': label,
         'value': value,
         'formattedValue': formattedValue,
+        if (usdValue != null) 'usdValue': usdValue,
       };
 }
 
@@ -121,6 +127,8 @@ class RawCommoditySeries {
     this.monthlyPctChange,
     this.quoteDate,
     this.history = const [],
+    this.regionLabel,
+    this.isWeeklyReference = false,
   });
 
   static RawCommoditySeries? tryFromApiJson(
@@ -128,6 +136,7 @@ class RawCommoditySeries {
     required String defaultSource,
     required String Function(double) formatValue,
     double minValidValue = 1.0,
+    String? regionLabel,
   }) {
     if (raw is! Map<String, dynamic>) return null;
     final val = InputSanitizer.parseDouble(raw['value'] ?? raw['price']);
@@ -149,6 +158,7 @@ class RawCommoditySeries {
             label: label.isNotEmpty ? label : '${history.length + 1}',
             value: hVal,
             formattedValue: formatValue(hVal),
+            usdValue: InputSanitizer.parseDouble(item['usdValue']),
           ),
         );
       }
@@ -159,10 +169,44 @@ class RawCommoditySeries {
       usdValue: InputSanitizer.parseDouble(raw['usdValue']),
       dailyPctChange: InputSanitizer.parseDouble(raw['dailyPctChange']),
       monthlyPctChange: InputSanitizer.parseDouble(raw['monthlyPctChange']),
-      quoteDate: (raw['quoteDate'] ?? raw['date'])?.toString(),
+      quoteDate: (raw['quoteDate'] ?? raw['date'] ?? raw['updatedAtIso'])
+          ?.toString(),
       sourceLabel: (raw['source'] ?? defaultSource).toString(),
       history: history,
+      regionLabel: regionLabel,
     );
+  }
+
+  /// Media semanal do Painel Commodities (`painelFallback`), usada quando o
+  /// indicador diario nao vem. Com [perTon], converte a saca de 60 kg.
+  static RawCommoditySeries? tryFromWeeklyPanel(
+    Object? raw, {
+    double minValidValue = 1.0,
+    bool perTon = false,
+  }) {
+    if (raw is! Map<String, dynamic>) return null;
+    var val = InputSanitizer.parseDouble(raw['mediaBrasil']);
+    if (val == null) return null;
+    final isSaca =
+        (raw['unit'] ?? 'saca').toString().toLowerCase().contains('saca');
+    if (perTon && isSaca) val = val * 1000 / 60;
+    if (val < minValidValue) return null;
+    return RawCommoditySeries(
+      value: val,
+      quoteDate: raw['weekDate']?.toString(),
+      sourceLabel: 'Painel Commodities · média semanal',
+      regionLabel: 'Média Brasil',
+      isWeeklyReference: true,
+    );
+  }
+
+  /// A mais recente entre as duas; na mesma data, fica a primeira.
+  static RawCommoditySeries? newest(
+    RawCommoditySeries? a,
+    RawCommoditySeries? b,
+  ) {
+    if (a == null || b == null) return a ?? b;
+    return (b.quoteDate ?? '').compareTo(a.quoteDate ?? '') > 0 ? b : a;
   }
 
   factory RawCommoditySeries.fromJson(Map<String, dynamic> json) {
@@ -181,6 +225,8 @@ class RawCommoditySeries {
       quoteDate: json['quoteDate']?.toString(),
       sourceLabel: (json['sourceLabel'] ?? 'CEPEA/ESALQ').toString(),
       history: history,
+      regionLabel: json['regionLabel']?.toString(),
+      isWeeklyReference: json['isWeeklyReference'] == true,
     );
   }
 
@@ -192,6 +238,10 @@ class RawCommoditySeries {
   final String sourceLabel;
   final List<MarketChartPoint> history;
 
+  /// Praca real da serie, quando difere da praca padrao do produto.
+  final String? regionLabel;
+  final bool isWeeklyReference;
+
   Map<String, dynamic> toJson() => {
         'value': value,
         if (usdValue != null) 'usdValue': usdValue,
@@ -199,6 +249,8 @@ class RawCommoditySeries {
         if (monthlyPctChange != null) 'monthlyPctChange': monthlyPctChange,
         if (quoteDate != null) 'quoteDate': quoteDate,
         'sourceLabel': sourceLabel,
+        if (regionLabel != null) 'regionLabel': regionLabel,
+        if (isWeeklyReference) 'isWeeklyReference': true,
         'history': history.map((p) => p.toJson()).toList(growable: false),
       };
 
@@ -385,31 +437,11 @@ class MarketQuoteModel {
 }
 
 @immutable
-class CeasaPreviewItem {
-  const CeasaPreviewItem({
-    required this.id,
-    required this.product,
-    required this.category,
-    required this.unit,
-    required this.unitsCovered,
-    required this.statusLabel,
-  });
-
-  final String id;
-  final String product;
-  final String category;
-  final String unit;
-  final String unitsCovered;
-  final String statusLabel;
-}
-
-@immutable
 class MarketOverviewModel {
   const MarketOverviewModel({
     required this.currencies,
     required this.nationalQuotes,
     required this.exteriorQuotes,
-    required this.ceasaItems,
     required this.liveFxSynced,
     required this.liveAgroSynced,
     required this.usdToBrlRate,
@@ -421,7 +453,6 @@ class MarketOverviewModel {
   final List<MarketQuoteModel> currencies;
   final List<MarketQuoteModel> nationalQuotes;
   final List<MarketQuoteModel> exteriorQuotes;
-  final List<CeasaPreviewItem> ceasaItems;
   final CeasaEsSnapshot? ceasaSnapshot;
   final bool liveFxSynced;
   final bool liveAgroSynced;
