@@ -156,7 +156,7 @@ void main() {
       await flushDrift(tester, db);
     });
 
-    testWidgets('abre dialogos de logout pendente e exclusao irreversivel',
+    testWidgets('abre dialogos de logout pendente e pedido de exclusao',
         (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       const user = AuthUserModel(
@@ -203,7 +203,7 @@ void main() {
 
       expect(find.text('Maria Oliveira'), findsOneWidget);
       expect(find.text('Conta com e-mail e senha'), findsOneWidget);
-      expect(find.text('Excluir minha conta permanentemente'), findsOneWidget);
+      expect(find.text('Excluir minha conta'), findsOneWidget);
 
       await tester.tap(find.text('Sair da conta'));
       await tester.pumpAndSettle();
@@ -215,7 +215,7 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Excluir minha conta permanentemente'));
+      await tester.tap(find.text('Excluir minha conta'));
       await tester.pumpAndSettle();
       expect(find.byType(AccountDeleteDialog), findsOneWidget);
       expect(find.text('Digite EXCLUIR para confirmar'), findsOneWidget);

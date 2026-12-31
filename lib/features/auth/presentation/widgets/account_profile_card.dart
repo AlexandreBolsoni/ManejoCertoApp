@@ -174,7 +174,7 @@ class _AccountProfileCardState extends ConsumerState<AccountProfileCard> {
 
     final res = await ref
         .read(authSessionProvider.notifier)
-        .deleteAccount(currentPasswordForReauth: result.password);
+        .requestAccountDeletion(currentPasswordForReauth: result.password);
     if (!mounted) return;
 
     if (res is Failure<void>) {
@@ -471,7 +471,7 @@ class _AccountProfileCardState extends ConsumerState<AccountProfileCard> {
                       controller: _newPwdCtrl,
                       obscureText: true,
                       decoration: const InputDecoration(
-                        labelText: 'Nova senha (mín. 6 caracteres)',
+                        labelText: 'Nova senha (mín. 8 caracteres)',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -541,7 +541,8 @@ class _AccountProfileCardState extends ConsumerState<AccountProfileCard> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Apaga permanentemente sua conta no Firebase e remove todos '
+                  'Você tem 15 dias para recuperar a conta. Depois disso, apaga '
+                  'permanentemente sua conta no Firebase e remove todos '
                   'os dados salvos neste aparelho.',
                   style: context.mcText.bodySmall?.copyWith(
                     color: mc.textSecondary,
@@ -567,7 +568,7 @@ class _AccountProfileCardState extends ConsumerState<AccountProfileCard> {
                     size: 16,
                     color: mc.dangerText,
                   ),
-                  label: const Text('Excluir minha conta permanentemente'),
+                  label: const Text('Excluir minha conta'),
                 ),
               ],
             ),

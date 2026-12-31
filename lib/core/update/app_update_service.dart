@@ -50,6 +50,8 @@ enum AppUpdateStage {
   error,
 }
 
+enum ApkInstallResult { launched, untrusted, failed }
+
 @immutable
 class AppUpdateState {
   const AppUpdateState({
@@ -134,8 +136,9 @@ class AppUpdateState {
 }
 
 /// Servico de autoatualizacao Android via GitHub Releases oficial
-/// (`AlexandreBolsoni/ManejoCertoApp`), com allowlist de dominio, verificacao
-/// SHA-256 opcional e instalador nativo via `FileProvider`.
+/// (`AlexandreBolsoni/ManejoCertoApp`), com allowlist de dominio. Antes de abrir
+/// o instalador, o lado nativo confere pacote, assinatura e versao do APK. O
+/// SHA-256, quando publicado, tambem precisa bater.
 class AppUpdateService {
   AppUpdateService({Dio? dio})
       : _dio = dio ??
@@ -163,8 +166,8 @@ class AppUpdateService {
   static const String apkAssetName = 'ManejoCerto-Android.apk';
   static const String sha256AssetName = 'ManejoCerto-Android.apk.sha256';
 
-  static const String fallbackVersionName = '2.24.5';
-  static const int fallbackVersionCode = 232;
+  static const String fallbackVersionName = '3.0.1';
+  static const int fallbackVersionCode = 234;
 
   static const MethodChannel _channel =
       MethodChannel('br.app.manejocerto/app_update');
@@ -196,9 +199,12 @@ class AppUpdateService {
 
   /// Allowlist estrita de seguranca: aceita APENAS URLs oficiais do GitHub Releases deste repo.
   static bool isAllowedDownloadUrl(String url) {
-    final trimmed = url.trim();
-    return trimmed.startsWith(allowedDownloadPrefix) &&
-        Uri.tryParse(trimmed)?.scheme == 'https';
+    // O `Uri` resolve `..`, entao o prefixo e conferido no endereco final.
+    final uri = Uri.tryParse(url.trim());
+    return uri != null &&
+        uri.toString().startsWith(allowedDownloadPrefix) &&
+        !uri.path.toLowerCase().contains('%2e') &&
+        !uri.path.toLowerCase().contains('%2f');
   }
 
   static String? extractSha256Hex(String raw) {
@@ -269,16 +275,18 @@ class AppUpdateService {
     }
   }
 
-  Future<bool> triggerNativeInstall(String filePath) async {
-    if (!isAndroidNative) return false;
+  Future<ApkInstallResult> triggerNativeInstall(String filePath) async {
+    if (!isAndroidNative) return ApkInstallResult.failed;
     try {
       final ok = await _channel.invokeMethod<bool>('installApk', {
         'filePath': filePath,
       });
-      return ok ?? false;
+      return ok == true ? ApkInstallResult.launched : ApkInstallResult.failed;
     } catch (e) {
       AppLogger.warn('AppUpdate', 'Falha ao iniciar instalador nativo.', error: e);
-      return false;
+      return e is PlatformException && e.code == 'UNTRUSTED_APK'
+          ? ApkInstallResult.untrusted
+          : ApkInstallResult.failed;
     }
   }
 
@@ -427,6 +435,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   CancelToken? _downloadCancel;
   DateTime? _lastAutoCheckUtc;
   String? _downloadedApkPath;
+
+  static const String _untrustedMessage =
+      'O arquivo baixado não passou na verificação de segurança e foi apagado.';
 
   AppUpdateService get _service => ref.read(appUpdateServiceProvider);
 
@@ -591,23 +602,24 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         );
         final expected =
             await _service.fetchExpectedSha256(release.sha256DownloadUrl!);
-        if (expected != null) {
-          final valid = await _service.verifySha256(
-            filePath: filePath,
-            expectedHex: expected,
-          );
-          if (!ref.mounted) return;
-          if (!valid) {
-            try {
-              File(filePath).deleteSync();
-            } catch (_) {}
-            state = state.copyWith(
-              stage: AppUpdateStage.error,
-              errorMessage:
-                  'O arquivo baixado não passou na verificação de segurança e foi apagado.',
+        final valid = expected != null &&
+            await _service.verifySha256(
+              filePath: filePath,
+              expectedHex: expected,
             );
-            return;
-          }
+        if (!ref.mounted) return;
+        if (!valid) {
+          try {
+            File(filePath).deleteSync();
+          } catch (_) {}
+          state = state.copyWith(
+            stage: AppUpdateStage.error,
+            isMinimized: false,
+            errorMessage: expected == null
+                ? 'Não foi possível conferir a segurança do arquivo. Tente de novo.'
+                : _untrustedMessage,
+          );
+          return;
         }
       }
 
@@ -667,9 +679,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       statusMessage: 'Abrindo instalador oficial do Android...',
       clearError: true,
     );
-    final launched = await _service.triggerNativeInstall(filePath);
+    final outcome = await _service.triggerNativeInstall(filePath);
     if (!ref.mounted) return;
-    if (launched) {
+    if (outcome == ApkInstallResult.launched) {
       state = state.copyWith(
         stage: AppUpdateStage.readyToInstall,
         statusMessage: 'Confirme "Atualizar" na janela do Android.',
@@ -677,8 +689,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     } else {
       state = state.copyWith(
         stage: AppUpdateStage.error,
-        errorMessage:
-            'Não foi possível abrir o instalador. Tente de novo ou baixe pelo site.',
+        errorMessage: outcome == ApkInstallResult.untrusted
+            ? _untrustedMessage
+            : 'Não foi possível abrir o instalador. Tente de novo ou baixe pelo site.',
       );
     }
   }

@@ -1,0 +1,7 @@
+# As actions estao fixadas por SHA; o Dependabot avisa quando ha versao nova.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

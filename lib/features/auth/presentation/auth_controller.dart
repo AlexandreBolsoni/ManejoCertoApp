@@ -32,6 +32,7 @@ class AuthSessionState {
     this.isFromOfflineCache = false,
     this.errorMessage,
     this.successMessage,
+    this.pendingDeletionAtUtc,
   });
 
   final AuthLoadStatus status;
@@ -41,6 +42,9 @@ class AuthSessionState {
   final bool isFromOfflineCache;
   final String? errorMessage;
   final String? successMessage;
+
+  /// Quando a conta sera apagada, se ela foi excluida e ainda esta no prazo.
+  final DateTime? pendingDeletionAtUtc;
 
   bool get isAuthenticated => user != null;
   bool get isLoading => status == AuthLoadStatus.hydrating;
@@ -58,6 +62,8 @@ class AuthSessionState {
     bool clearError = false,
     String? successMessage,
     bool clearSuccess = false,
+    DateTime? pendingDeletionAtUtc,
+    bool clearPendingDeletion = false,
   }) {
     return AuthSessionState(
       status: status ?? this.status,
@@ -68,6 +74,9 @@ class AuthSessionState {
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       successMessage:
           clearSuccess ? null : (successMessage ?? this.successMessage),
+      pendingDeletionAtUtc: clearUser || clearPendingDeletion
+          ? null
+          : (pendingDeletionAtUtc ?? this.pendingDeletionAtUtc),
     );
   }
 }
@@ -75,6 +84,9 @@ class AuthSessionState {
 /// Controller reativo da sessao de conta, perfil, consentimentos, logout (Q6)
 /// e exclusao de conta in-app (Q8).
 class AuthSessionNotifier extends Notifier<AuthSessionState> {
+  static const Duration _deletionCheckInterval = Duration(hours: 1);
+  ({String uid, DateTime at})? _lastDeletionCheck;
+
   @override
   AuthSessionState build() {
     unawaited(_hydrate());
@@ -137,6 +149,7 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
     );
 
     if (cachedUser != null) {
+      unawaited(refreshPendingDeletion(force: true));
       final activeUid = cachedUser.uid;
       final synced = await _syncAccountFromCloud(
         cachedUser,
@@ -183,6 +196,7 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
         isFromOfflineCache: !synced.profileSynced,
         successMessage: 'Bem-vindo(a), ${synced.user.name}!',
       );
+      unawaited(refreshPendingDeletion(force: true));
       return true;
     }
 
@@ -263,6 +277,7 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
         isFromOfflineCache: !synced.profileSynced,
         successMessage: 'Conectado com Google como ${synced.user.name}!',
       );
+      unawaited(refreshPendingDeletion(force: true));
       return true;
     }
 
@@ -287,7 +302,7 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
       state = state.copyWith(
         status: AuthLoadStatus.ready,
         successMessage:
-            'Enviamos um link de redefinição para o seu e-mail. Verifique sua caixa de entrada.',
+            'Se houver uma conta com este e-mail, você receberá um link para redefinir a senha.',
       );
       return true;
     }
@@ -423,7 +438,66 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
     );
   }
 
-  Future<Result<void>> deleteAccount({
+  Future<void> _endRevokedSession(String uid) async {
+    if (!ref.mounted || state.user?.uid != uid) return;
+    await signOut(LogoutPendingAction.keepPendingForUid);
+    if (!ref.mounted || state.user != null) return;
+    state = state.copyWith(
+      clearSuccess: true,
+      errorMessage: 'Sua sessão foi encerrada por segurança. Entre de novo.',
+    );
+  }
+
+  /// Confere se a sessao ainda vale e se a conta foi excluida, inclusive em
+  /// outro aparelho ou no site. No maximo uma leitura por hora, para poupar a
+  /// cota do Firestore.
+  Future<void> refreshPendingDeletion({bool force = false}) async {
+    final uid = state.user?.uid;
+    if (uid == null) return;
+    final last = _lastDeletionCheck;
+    final now = DateTime.now();
+    if (!force &&
+        last != null &&
+        last.uid == uid &&
+        now.difference(last.at) < _deletionCheckInterval) {
+      return;
+    }
+
+    final Result<DateTime?> res;
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      if (await repo.isSessionRevoked(uid)) {
+        await _endRevokedSession(uid);
+        return;
+      }
+      res = await repo.fetchPendingDeletionDate(uid);
+    } catch (_) {
+      return;
+    }
+    if (!ref.mounted || state.user?.uid != uid) return;
+    // Sem internet: mantem o que ja se sabe e confere na proxima vez.
+    if (res is! Success<DateTime?>) return;
+    _lastDeletionCheck = (uid: uid, at: now);
+    state = state.copyWith(
+      pendingDeletionAtUtc: res.value,
+      clearPendingDeletion: res.value == null,
+    );
+  }
+
+  Future<Result<void>> recoverAccount() async {
+    final uid = state.user?.uid;
+    if (uid == null) return const Success(null);
+    final res = await ref.read(authRepositoryProvider).recoverAccount(uid);
+    if (ref.mounted && state.user?.uid == uid && res is Success<void>) {
+      state = state.copyWith(
+        clearPendingDeletion: true,
+        successMessage: 'Conta recuperada. A exclusão foi cancelada.',
+      );
+    }
+    return res;
+  }
+
+  Future<Result<void>> requestAccountDeletion({
     String? currentPasswordForReauth,
   }) async {
     final uid = state.user?.uid;
@@ -441,7 +515,7 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
       clearError: true,
       clearSuccess: true,
     );
-    final res = await ref.read(authRepositoryProvider).deleteAccount(
+    final res = await ref.read(authRepositoryProvider).requestAccountDeletion(
           accountId: uid,
           currentPasswordForReauth: currentPasswordForReauth,
         );
@@ -454,7 +528,8 @@ class AuthSessionNotifier extends Notifier<AuthSessionState> {
         status: AuthLoadStatus.ready,
         clearUser: true,
         isFromOfflineCache: false,
-        successMessage: 'Sua conta e dados locais foram excluídos.',
+        successMessage:
+            'Conta excluída. Para recuperar, entre de novo em até 15 dias.',
       );
     } else {
       state = state.copyWith(

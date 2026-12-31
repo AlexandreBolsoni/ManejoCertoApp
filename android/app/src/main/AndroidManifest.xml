@@ -1,16 +1,22 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- O Firebase Analytics pede estas, mas o app nao usa publicidade. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
     <application
         android:label="Manejo Certo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false">
         <activity
             android:name=".MainActivity"
@@ -46,7 +52,7 @@
         <!-- Home Screen Widgets redimensionaveis (presets 2x2, 4x2, 5x2 e 4x3) -->
         <receiver
             android:name=".ManejoCertoCompactWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_compact_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -58,7 +64,7 @@
 
         <receiver
             android:name=".ManejoCertoExpandedWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_expanded_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -70,7 +76,7 @@
 
         <receiver
             android:name=".ManejoCertoWideWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_wide_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -82,7 +88,7 @@
 
         <receiver
             android:name=".ManejoCertoLargeWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_large_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -94,13 +100,10 @@
 
         <receiver
             android:name=".ManejoCertoCarouselWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_carousel_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_PREV" />
-                <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_NEXT" />
-                <action android:name="br.app.manejocerto.manejo_certo.ACTION_CAROUSEL_SET_PAGE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -109,7 +112,7 @@
 
         <receiver
             android:name=".ManejoCertoHourlyWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_hourly_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -121,7 +124,7 @@
 
         <receiver
             android:name=".ManejoCertoMarketWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_market_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -145,11 +148,18 @@
         <!-- Receiver interativo do home_widget 0.11+ (encaminha ao HomeWidgetBackgroundWorker) -->
         <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.BACKGROUND" />
             </intent-filter>
         </receiver>
+        <!-- Analytics desligado ate a pessoa aceitar (LGPD); o app liga em tempo de execucao -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
         <!-- Canal padrao FCM (F11A) -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

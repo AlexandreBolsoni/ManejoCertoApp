@@ -79,6 +79,7 @@ final outboxSyncCoordinatorProvider = Provider<OutboxSyncCoordinator>((ref) {
     remote: ref.watch(remoteSyncGatewayProvider),
     isOnline: () => ref.read(networkQualityProvider).isOnline,
     isOfflineSyncEnabled: () => ref.read(offlineSyncEnabledProvider),
+    resolveAccountId: ref.watch(firebaseRuntimeProvider).signedInUid,
   );
 });
 

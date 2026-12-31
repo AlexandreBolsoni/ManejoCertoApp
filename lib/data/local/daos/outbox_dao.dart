@@ -54,12 +54,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   Future<List<OutboxOperationsTableData>> getReadyOperations({
     required DateTime nowUtc,
     int limit = 25,
+    String? accountId,
   }) {
     return (select(outboxOperationsTable)
           ..where(
             (t) =>
                 t.status.isIn(const ['pending', 'retry']) &
-                t.nextRetryAtUtc.isSmallerOrEqualValue(nowUtc),
+                t.nextRetryAtUtc.isSmallerOrEqualValue(nowUtc) &
+                (accountId == null
+                    ? const Constant(true)
+                    : t.accountId.equals(accountId)),
           )
           ..orderBy([
             (t) => OrderingTerm.asc(t.createdAtUtc),
@@ -88,6 +92,23 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         lastError: Value(lastError),
       ),
     );
+  }
+
+  Future<int> deleteOperation(String id) {
+    return (delete(outboxOperationsTable)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// Operacoes ja enviadas ou recusadas de vez. Elas guardam uma copia dos
+  /// dados pessoais e nunca mais sao usadas.
+  Future<int> deleteFinishedOperations({String? accountId}) {
+    return (delete(outboxOperationsTable)
+          ..where(
+            (t) => accountId == null
+                ? t.status.equals('acked')
+                : t.accountId.equals(accountId) &
+                    t.status.isIn(const ['acked', 'failed_permanent']),
+          ))
+        .go();
   }
 
   Future<int> deleteAccountOperations(String accountId) {

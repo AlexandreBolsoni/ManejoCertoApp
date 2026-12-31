@@ -30,6 +30,9 @@ class GeoCacheDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// Os CEPs e pontos consultados revelam onde fica a propriedade.
+  Future<int> clearPostalEntries() => delete(cachedPostalEntriesTable).go();
+
   Future<IbgeTerritoriesTableData?> getIbgeTerritory(String stateUf) {
     return (select(ibgeTerritoriesTable)
           ..where((t) => t.stateUf.equals(stateUf)))

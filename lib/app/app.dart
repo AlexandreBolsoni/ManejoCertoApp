@@ -14,6 +14,7 @@ import '../core/theme/theme.dart';
 import '../core/update/app_update_service.dart';
 import '../data/data_providers.dart';
 import '../features/auth/presentation/auth_controller.dart';
+import '../features/auth/presentation/widgets/account_recovery_overlay.dart';
 import '../shared/widgets/brand_logo.dart';
 import 'router/app_router.dart';
 
@@ -95,6 +96,9 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
       unawaited(
         ref.read(networkQualityProvider.notifier).refreshConnectivity(),
       );
+      unawaited(
+        ref.read(authSessionProvider.notifier).refreshPendingDeletion(),
+      );
     }
   }
 
@@ -104,6 +108,9 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
       if (prev != null && !prev.isOnline && next.isOnline) {
         unawaited(ref.read(outboxSyncCoordinatorProvider).drainPending());
         unawaited(BackgroundSyncScheduler.triggerOneOffRefresh());
+        unawaited(
+          ref.read(authSessionProvider.notifier).refreshPendingDeletion(),
+        );
       }
     });
 
@@ -142,6 +149,7 @@ class _ManejoCertoAppState extends ConsumerState<ManejoCertoApp>
             fit: StackFit.expand,
             children: [
               ?child,
+              const AccountRecoveryOverlay(),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 280),
                 switchInCurve: Curves.easeOut,

@@ -37,6 +37,11 @@ class SyncStateDao extends DatabaseAccessor<AppDatabase>
         .getSingleOrNull();
   }
 
+  Future<int> deleteAccountState(String accountId) {
+    return (delete(syncStateTable)..where((t) => t.accountId.equals(accountId)))
+        .go();
+  }
+
   Future<void> recordSuccess({
     required String accountId,
     required String aggregateKey,

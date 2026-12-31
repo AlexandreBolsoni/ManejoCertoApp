@@ -345,7 +345,7 @@ class PushNotificationService {
   }) async {
     final app = _firebaseRuntime.app;
     if (app == null) return;
-    // Compativel com `firestore.rules` (users/{uid}/{subcollection=**}, <= 30 campos).
+    // Compativel com `firestore.rules` (users/{uid}/{sub}/{docId}, <= 30 campos).
     await FirebaseFirestore.instanceFor(app: app)
         .collection('users')
         .doc(uid)

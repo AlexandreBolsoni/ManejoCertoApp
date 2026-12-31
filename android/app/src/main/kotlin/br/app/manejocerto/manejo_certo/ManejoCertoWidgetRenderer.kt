@@ -11,9 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -66,6 +67,11 @@ object ManejoCertoWidgetRenderer {
     private val COLOR_GOOD = Color.parseColor("#8FF0B2")
     private val COLOR_CAUTION = Color.parseColor("#FFE08A")
     private val COLOR_ALERT = Color.parseColor("#FFC2B8")
+    private val COLOR_WARM = Color.parseColor("#FFCF8A")
+    private val COLOR_COOL = Color.parseColor("#9FD6FF")
+
+    private val VALUE_WITH_UNIT = Regex("""^([+\-−]?\d[\d.,]*)(\s*)([^\d.,\s].*)$""")
+    private val PRICE_WITH_CURRENCY = Regex("""^(\D+?)\s*(\d.*)$""")
 
     private class StripIds(
         val labels: IntArray,
@@ -598,7 +604,7 @@ object ManejoCertoWidgetRenderer {
 
     /** Temperatura e condicao. Sem leitura, so a frase que diz o que fazer. */
     private fun bindReading(views: RemoteViews, snapshot: WidgetSnapshotPayload) {
-        views.setTextViewText(R.id.widget_temp, stripUnit(snapshot.tempDisplay))
+        views.setTextViewText(R.id.widget_temp, bigTemperature(stripUnit(snapshot.tempDisplay)))
         views.setViewVisibility(R.id.widget_temp, if (snapshot.hasReading) View.VISIBLE else View.GONE)
         views.setTextViewText(R.id.widget_condition, snapshot.conditionText)
         views.setInt(R.id.widget_condition, "setMaxLines", if (snapshot.hasReading) 1 else 2)
@@ -622,15 +628,15 @@ object ManejoCertoWidgetRenderer {
         views.setTextViewTextSize(
             R.id.widget_updated,
             TypedValue.COMPLEX_UNIT_SP,
-            if (widthDp in 1f..149f) 12f else 13f,
+            if (widthDp in 1f..149f) 11f else 12f,
         )
         views.setTextViewTextSize(
             R.id.widget_temp,
             TypedValue.COMPLEX_UNIT_SP,
             when {
-                height >= (if (showAlert) 154f else 132f) -> 46f
-                height >= (if (showAlert) 122f else 110f) -> 36f
-                else -> 26f
+                height >= (if (showAlert) 154f else 132f) -> 40f
+                height >= (if (showAlert) 122f else 110f) -> 32f
+                else -> 24f
             },
         )
         val showCondition = !showAlert || height >= 142f
@@ -656,14 +662,14 @@ object ManejoCertoWidgetRenderer {
             views.setTextViewTextSize(
                 R.id.widget_temp,
                 TypedValue.COMPLEX_UNIT_SP,
-                if (height >= 88f + alertSpace) 36f else 30f,
+                if (height >= 88f + alertSpace) 32f else 28f,
             )
         }
 
-        views.setTextViewText(R.id.widget_humidity, snapshot.humidityDisplay)
-        views.setTextViewText(R.id.widget_wind, snapshot.windDisplay)
-        views.setTextViewText(R.id.widget_rain, snapshot.rainDisplay)
-        views.setTextViewText(R.id.widget_delta_t, snapshot.deltaTDisplay)
+        views.setTextViewText(R.id.widget_humidity, withSmallUnit(snapshot.humidityDisplay))
+        views.setTextViewText(R.id.widget_wind, withSmallUnit(snapshot.windDisplay))
+        views.setTextViewText(R.id.widget_rain, withSmallUnit(snapshot.rainDisplay))
+        views.setTextViewText(R.id.widget_delta_t, withSmallUnit(snapshot.deltaTDisplay))
         val isWide = layoutRes == R.layout.widget_wide_5x2
         val showMetrics = snapshot.hasReading && (isWide || height >= 124f + alertSpace)
         views.setViewVisibility(R.id.widget_metrics, if (showMetrics) View.VISIBLE else View.GONE)
@@ -800,7 +806,7 @@ object ManejoCertoWidgetRenderer {
 
         // Clima
         bindReading(views, snapshot)
-        views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, if (height >= 122f) 36f else 28f)
+        views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, if (height >= 122f) 32f else 26f)
         bindDetailLine(views, snapshot, isNarrow, withRain = true, hasRoom = height >= 122f)
         bindWeeklyStrip(views, snapshot.weeklyItems, isNarrow, WEEKLY_CAROUSEL, showIcons = height >= 180f)
         views.setViewVisibility(
@@ -918,20 +924,29 @@ object ManejoCertoWidgetRenderer {
         hasRoom: Boolean = true,
     ) {
         val range = snapshot.highLowDisplay.split("/").map(::stripUnit)
-        val text = when {
-            !snapshot.hasReading -> snapshot.managementSummary
-            range.size != 2 -> ""
-            isNarrow -> "${range[1]} / ${range[0]}"
-            else -> "Máx. ${range[1]} · mín. ${range[0]}"
-        }
-        val rain = if (withRain && text.isNotEmpty() && snapshot.hasReading && snapshot.rainDisplay != "--") {
-            " · ${snapshot.rainDisplay}"
-        } else {
-            ""
+        val hasRange = snapshot.hasReading && range.size == 2
+        val showRain = withRain && hasRange && snapshot.rainDisplay != "--"
+        val text = SpannableStringBuilder()
+        if (!snapshot.hasReading) {
+            text.append(snapshot.managementSummary)
+        } else if (hasRange) {
+            text.piece("▲", COLOR_WARM, scale = 0.75f).append(" ${range[1]}")
+            text.append("   ").piece("▼", COLOR_COOL, scale = 0.75f).append(" ${range[0]}")
+            if (showRain) {
+                text.piece(if (isNarrow) "   " else "   Chuva ", COLOR_SOFT).piece(snapshot.rainDisplay, COLOR_COOL)
+            }
         }
         // Os tamanhos largos ja mostram a frase no rodape quando nao ha leitura.
         val visible = hasRoom && text.isNotEmpty() && (snapshot.hasReading || withRain)
-        views.setTextViewText(R.id.widget_high_low, text + rain)
+        views.setTextViewText(R.id.widget_high_low, text)
+        views.setContentDescription(
+            R.id.widget_high_low,
+            when {
+                !hasRange -> text.toString()
+                showRain -> "Máxima ${range[1]}, mínima ${range[0]}, chuva ${snapshot.rainDisplay}"
+                else -> "Máxima ${range[1]}, mínima ${range[0]}"
+            },
+        )
         views.setInt(R.id.widget_high_low, "setMaxLines", if (snapshot.hasReading) 1 else 2)
         views.setViewVisibility(R.id.widget_high_low, if (visible) View.VISIBLE else View.GONE)
     }
@@ -946,11 +961,12 @@ object ManejoCertoWidgetRenderer {
         for (i in ids.labels.indices) {
             val item = items.getOrNull(i)
             views.setTextViewText(ids.labels[i], item?.dayLabel?.ifBlank { null } ?: if (i == 0) "Hoje" else "--")
+            views.setTextColor(ids.labels[i], if (i == 0) COLOR_GOOD else COLOR_SOFT)
             views.setTextViewText(ids.temps[i], maxMinText(item?.minMaxDisplay))
             views.setTextViewTextSize(
                 ids.temps[i],
                 TypedValue.COMPLEX_UNIT_SP,
-                if (isNarrow) 12f else 13f,
+                if (isNarrow) 11f else 12f,
             )
             views.setImageViewResource(ids.icons[i], resolveWeatherIcon(item?.icon ?: ""))
             views.setViewVisibility(ids.icons[i], if (showIcons) View.VISIBLE else View.GONE)
@@ -961,13 +977,50 @@ object ManejoCertoWidgetRenderer {
     private fun maxMinText(minMax: String?): CharSequence {
         val parts = minMax?.split("/")?.map { it.trim() } ?: return "--"
         if (parts.size != 2) return minMax
-        return SpannableString("${parts[1]} ${parts[0]}").apply {
-            setSpan(
-                ForegroundColorSpan(COLOR_SOFT),
-                parts[1].length + 1,
-                length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+        return SpannableStringBuilder(parts[1]).piece(" ${parts[0]}", COLOR_SOFT, scale = 0.92f)
+    }
+
+    /** Acrescenta um trecho com cor e tamanho proprios. */
+    private fun SpannableStringBuilder.piece(
+        text: String,
+        color: Int,
+        scale: Float = 1f,
+    ): SpannableStringBuilder {
+        val start = length
+        append(text)
+        setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (scale != 1f) setSpan(RelativeSizeSpan(scale), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return this
+    }
+
+    /** Temperatura principal: o grau fica em tom quente. */
+    private fun bigTemperature(value: String): CharSequence {
+        if (!value.endsWith("°")) return value
+        return SpannableStringBuilder(value.dropLast(1)).piece("°", COLOR_WARM)
+    }
+
+    /** "12 km/h": o numero manda e a unidade fica pequena ao lado. */
+    private fun withSmallUnit(value: String): CharSequence {
+        val (number, gap, unit) = VALUE_WITH_UNIT.find(value.trim())?.destructured ?: return value
+        return SpannableStringBuilder(number).piece(gap + unit, COLOR_SOFT, scale = 0.82f)
+    }
+
+    /** "R$ 138,50": a moeda fica pequena e o preco em destaque. */
+    private fun withSmallCurrency(value: String): CharSequence {
+        val (currency, price) = PRICE_WITH_CURRENCY.find(value.trim())?.destructured ?: return value
+        return SpannableStringBuilder().piece("$currency ", COLOR_SOFT, scale = 0.78f).append(price)
+    }
+
+    /** "+0,8%" vira "▲ 0,8%" e "-1,2%" vira "▼ 1,2%". */
+    private fun withArrow(change: String): CharSequence {
+        val arrow = when (change.firstOrNull()) {
+            '+' -> "▲"
+            '-', '−' -> "▼"
+            else -> return change
+        }
+        return SpannableStringBuilder(arrow).apply {
+            setSpan(RelativeSizeSpan(0.75f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" ${change.drop(1)}")
         }
     }
 
@@ -981,6 +1034,7 @@ object ManejoCertoWidgetRenderer {
         for (i in ids.labels.indices) {
             val item = items.getOrNull(i)
             views.setTextViewText(ids.labels[i], item?.hourLabel?.ifBlank { null } ?: if (i == 0) "Agora" else "--")
+            views.setTextColor(ids.labels[i], if (i == 0) COLOR_GOOD else COLOR_SOFT)
             views.setImageViewResource(ids.icons[i], resolveWeatherIcon(item?.icon ?: ""))
             // Sem previsao nao mostra sol nem chuva: o lugar do icone fica vazio.
             views.setViewVisibility(
@@ -989,6 +1043,8 @@ object ManejoCertoWidgetRenderer {
             )
             views.setTextViewText(ids.temps[i], item?.tempDisplay?.ifBlank { null } ?: "--")
             views.setTextViewText(ids.rains[i], if (item == null) "" else "${item.rainPct ?: "--"}%")
+            // Chuva provavel chama mais atencao.
+            views.setTextColor(ids.rains[i], if ((item?.rainPct ?: 0) >= 50) COLOR_COOL else COLOR_SOFT)
             views.setContentDescription(
                 ids.rains[i],
                 item?.rainPct?.let { "$it% de chance de chuva" } ?: "Sem chance de chuva informada",
@@ -1004,9 +1060,9 @@ object ManejoCertoWidgetRenderer {
         ids: QuoteIds,
     ) {
         for (i in ids.labels.indices) {
-            views.setTextViewTextSize(ids.labels[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 12f else 13f)
-            views.setTextViewTextSize(ids.prices[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 14f else 16f)
-            views.setTextViewTextSize(ids.changes[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 12f else 13f)
+            views.setTextViewTextSize(ids.labels[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 11f else 12f)
+            views.setTextViewTextSize(ids.prices[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 13f else 14f)
+            views.setTextViewTextSize(ids.changes[i], TypedValue.COMPLEX_UNIT_SP, if (isNarrow) 11f else 12f)
             val item = items.getOrNull(i)
             // "+0,8% · 23/12" ou "Semanal · 23/12": a data fica ao lado do nome.
             val (percent, notes) = item?.changeDisplay.orEmpty().replace("Semanal · ", "sem. ").split(" · ")
@@ -1015,10 +1071,12 @@ object ManejoCertoWidgetRenderer {
             val change = percent.firstOrNull().orEmpty()
             views.setTextViewText(
                 ids.labels[i],
-                (listOf(item?.label ?: DEFAULT_MARKET_LABELS[i]) + notes).joinToString(" · "),
+                SpannableStringBuilder(item?.label ?: DEFAULT_MARKET_LABELS[i])
+                    .piece(notes.joinToString("") { "  $it" }, COLOR_SOFT, scale = 0.88f),
             )
-            views.setTextViewText(ids.prices[i], item?.priceDisplay ?: "--")
-            views.setTextViewText(ids.changes[i], change)
+            views.setTextViewText(ids.prices[i], withSmallCurrency(item?.priceDisplay ?: "--"))
+            views.setTextViewText(ids.changes[i], withArrow(change))
+            views.setContentDescription(ids.changes[i], change)
             views.setTextColor(ids.changes[i], if (item?.isDown == true) COLOR_ALERT else COLOR_GOOD)
             views.setViewVisibility(ids.changes[i], if (change.isNotBlank()) View.VISIBLE else View.GONE)
         }

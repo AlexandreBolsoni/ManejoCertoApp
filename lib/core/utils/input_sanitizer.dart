@@ -103,9 +103,12 @@ class InputSanitizer {
     return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
   }
 
+  /// Vale para senhas novas. Contas antigas com senha menor continuam entrando.
+  static const int minPasswordLength = 8;
+
   static String? validatePasswordStrength(String password) {
-    if (password.length < 6) {
-      return 'A senha deve ter pelo menos 6 caracteres.';
+    if (password.length < minPasswordLength) {
+      return 'A senha deve ter pelo menos $minPasswordLength caracteres.';
     }
     if (password.length > 128) {
       return 'A senha não pode exceder 128 caracteres.';

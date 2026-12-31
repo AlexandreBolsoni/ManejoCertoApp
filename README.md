@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.5/ManejoCerto-v2.24.5.apk">
-    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v2.24.5" />
+  <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk">
+    <img src="https://img.shields.io/github/v/release/AlexandreBolsoni/ManejoCertoApp?style=for-the-badge&logo=android&logoColor=white&label=Baixar%20APK%20Android&color=15803D" alt="Baixar APK Android v3.0.1" />
   </a>
   <a href="https://github.com/AlexandreBolsoni/ManejoCertoApp/releases">
     <img src="https://img.shields.io/badge/Releases-Histórico%20de%20Versões-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Ver todas as versões no GitHub Releases" />
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v2.24.5-15803D?style=flat-square" alt="Versão v2.24.5" />
+  <img src="https://img.shields.io/badge/Versão%20atual%20no%20código-v3.0.1-15803D?style=flat-square" alt="Versão v3.0.1" />
   <img src="https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13%2B-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Arquitetura-Offline--First%20(Drift)-15803D?style=flat-square" alt="Offline-First" />
@@ -23,12 +23,27 @@
 
 ---
 
-## Download Direto (Android) — `v2.24.5`
+## Download Direto (Android) — `v3.0.1`
 
-> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-v2.24.5.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/download/v2.24.5/ManejoCerto-v2.24.5.apk)**
+> **[Clique aqui para baixar o APK mais recente (`ManejoCerto-Android.apk`)](https://github.com/AlexandreBolsoni/ManejoCertoApp/releases/latest/download/ManejoCerto-Android.apk)**
 
 - **Versão exibida no botão acima:** sincronizada em tempo real com a tag da última **GitHub Release** publicada (`releases/latest`), permitindo confirmar visualmente que o download está puxando exatamente a versão mais nova.
-- **Versão atual na branch `main`:** **`v2.24.5`** (122 testes validados · `flutter analyze` com 0 alertas).
+- **Versão atual no código:** **`v3.0.1`** (180 testes validados · `flutter analyze` com 0 alertas).
+- **Novidades da `v3.0.1`:**
+  - **Atualização mais segura:** antes de abrir o instalador, o aplicativo confere se o APK é mesmo do Manejo Certo.
+  - **Mais privacidade ao sair da conta:** os dados pessoais guardados no aparelho são apagados. O perfil e o histórico de irrigação continuam no celular.
+  - **Estatísticas de uso desligadas por padrão**, e texto de permissão que explica para quais serviços a localização é enviada.
+  - **Conta mais protegida:** senhas novas com pelo menos 8 caracteres, e-mail de verificação no cadastro e saída automática quando a senha é trocada em outro aparelho.
+  - **Widgets com textos novos:** letras menores, máxima, mínima e chuva em cores, e setas de alta e queda no Mercado.
+- **Novidades da `v3.0.0`:**
+  - **Exclusão de conta com 15 dias para recuperar.**
+  - **Céu novo com nuvens volumétricas:** o fundo da tela acompanha a hora do dia, a cobertura de nuvens, o vento, a chuva e a visibilidade da previsão.
+  - **Widgets refeitos:** visual novo, imagens mais leves e movimento que respeita o ajuste de animações do Android e do aplicativo.
+  - **"Agora" igual à previsão de 24 horas:** temperatura, umidade, vento e chuva atuais usam o mesmo consenso de modelos da previsão por hora.
+  - **Sem números inventados:** dado que não veio da fonte aparece como ausente, e as medições fixas de estações foram retiradas.
+  - **Mercado mais claro:** "Ao vivo" só aparece em cotação do último dia útil; nas demais, o aplicativo mostra a data ou avisa que é média semanal.
+  - **Propriedades em sincronia com o site:** só uma fica ativa por vez, no aparelho e na nuvem.
+  - **Tela de atualização reorganizada.**
 - **Novidades da `v2.24.5`:**
   - **Diagnóstico nativo de animações Android (`SystemDiagnosticsChannel`):** identifica automaticamente se a trava do sistema vem da **Economia de bateria** (`PowerManager.isPowerSaveMode`), da **Escala de duração do Animator = 0×** ou de **Acessibilidade → Remover animações**, exibindo o motivo exato, botão `(i)` com passo a passo e atalho direto para a tela certa dos Ajustes do Android.
   - **Opção "Forçar animações neste app":** permite ao produtor ignorar explicitamente a restrição do sistema operacional apenas dentro do Manejo Certo, liberando imediatamente o céu animado e o controle livre de **Sem clarões de raio na tela**.
@@ -48,7 +63,7 @@
   - **Pulverização (5 dias fixos + 3 estados):** estados explícitos (*Favorável nos critérios*, *Desfavorável* e *Indeterminado*), 1 janela contínua (`2h–4h`) por dia, `★ Melhor dia` excluindo Hoje quando encerrado, rótulo visual **`Condição da gota (ΔT)`** (Stull 2011 sem piso artificial `0,5 °C`), horas reais sem chuva da previsão, rajadas + direção do vento, alertas filtrados por geocode IBGE, triagem auxiliar de inversão térmica e aviso de bula.
   - **Simetria `2 × 2` acessível, correção `"Choveu?"` e Widgets unificados:** mini-cards em Grade `2 × 2` sem overflow até `textScaler 1.6×`, relatos de chuva isolados por fazenda e revogáveis, e Widgets Android 100% alinhados aos motores da tela Hoje.
 - **Autoatualização dentro do app (a partir da `v2.22.0`):** o aplicativo compara automaticamente a versão instalada com a última release do GitHub, baixa o APK com barra de progresso, valida o SHA-256 e abre o instalador oficial do Android direto pelo app (também disponível em **Mais → Versão e Atualização**).
-- Sempre que uma nova tag `v*` é publicada no GitHub Releases, o botão verde acima atualiza automaticamente o número da versão e o link direto do APK — sem versionar binários pesados no Git.
+- Sempre que uma nova versão é publicada no GitHub Releases, o botão verde acima mostra o novo número e baixa o APK dela, porque o arquivo tem sempre o mesmo nome (`ManejoCerto-Android.apk`) — sem versionar binários pesados no Git.
 
 ### Como instalar no celular Android
 1. Baixe o arquivo `ManejoCerto-Android.apk` pelo botão acima.
@@ -139,9 +154,19 @@ flutter test
 # Executar em modo debug
 flutter run --dart-define-from-file=env/android.dev.json
 
-# Gerar APK release assinado e ofuscado localmente
-flutter build apk --release --obfuscate --split-debug-info=build/debug-info --dart-define-from-file=env/android.dev.json
+# Gerar o APK de lançamento em dist/<versão>/ManejoCerto-Android.apk (PowerShell)
+./tools/prepare_apk_release.ps1
 ```
+
+---
+
+## Publicação Manual de Novas Versões
+
+1. Atualize a versão em `pubspec.yaml` (ex.: `3.0.2+235`; o número depois do `+` sempre aumenta).
+2. Rode `./tools/prepare_apk_release.ps1`: ele valida, compila e cria a pasta `dist/<versão>/`.
+3. No GitHub, crie a release com a tag `3.0.2` (sem `v`) e o nome `v3.0.2`, e anexe os dois arquivos da pasta: `ManejoCerto-Android.apk` e `ManejoCerto-Android.apk.sha256`.
+
+O nome do APK não muda entre versões: é ele que o aplicativo e o site procuram, e quem indica a versão nova é a tag.
 
 ---
 

@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/config/app_env.dart';
 import '../../../../core/theme/theme.dart';
+import '../../../../core/utils/input_sanitizer.dart';
 import '../../../../shared/widgets/widgets.dart';
 import '../auth_controller.dart';
 
@@ -329,7 +330,9 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                 },
                 decoration: _inputDecoration(
                   context,
-                  hint: 'Mínimo de 6 caracteres',
+                  hint: _mode == AuthFormMode.login
+                      ? 'Sua senha'
+                      : 'Mínimo de ${InputSanitizer.minPasswordLength} caracteres',
                   prefixIcon: AppIconName.shield,
                   suffixIcon: IconButton(
                     tooltip: _showPassword ? 'Ocultar senha' : 'Mostrar senha',
@@ -343,10 +346,10 @@ class _AuthFormCardState extends ConsumerState<AuthFormCard> {
                   ),
                 ),
                 validator: (value) {
-                  if ((value ?? '').length < 6) {
-                    return 'A senha deve ter pelo menos 6 caracteres.';
+                  if (_mode == AuthFormMode.login) {
+                    return (value ?? '').isEmpty ? 'Digite sua senha.' : null;
                   }
-                  return null;
+                  return InputSanitizer.validatePasswordStrength(value ?? '');
                 },
               ),
             ],

@@ -8,11 +8,11 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
-        <item name="android:shadowColor">#A6000000</item>
-        <item name="android:shadowDy">2</item>
-        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowColor">#8C000000</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3</item>
         <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">12sp</item>
     </style>
     <style name="McWidgetText.Strong">
         <item name="android:fontFamily">sans-serif-medium</item>
@@ -21,41 +21,48 @@
 
     </style>
     <style name="McWidgetText.Time">
-        <item name="android:textColor">#EBFFFFFF</item>
+        <item name="android:textColor">#D9FFFFFF</item>
+        <item name="android:textSize">11sp</item>
     </style>
     <style name="McWidgetText.Temp">
         <item name="android:ellipsize">none</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">36sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">32sp</item>
     </style>
     <style name="McWidgetText.TempLarge" parent="McWidgetText.Temp">
-        <item name="android:textSize">46sp</item>
+        <item name="android:textSize">40sp</item>
     </style>
     <style name="McWidgetText.Condition" parent="McWidgetText.Strong">
-        <item name="android:textSize">14sp</item>
+        <item name="android:textSize">13sp</item>
     </style>
     <style name="McWidgetText.Column">
         <item name="android:layout_width">match_parent</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:gravity">center</item>
     </style>
+    <!-- Dia ou hora: menor e mais claro que o numero logo abaixo -->
+    <style name="McWidgetText.ColumnLabel" parent="McWidgetText.Column">
+        <item name="android:textColor">#D9FFFFFF</item>
+        <item name="android:textSize">11sp</item>
+    </style>
     <style name="McWidgetText.ColumnTemp" parent="McWidgetText.Column">
-        <item name="android:textSize">17sp</item>
+        <item name="android:textSize">15sp</item>
     </style>
     <style name="McWidgetText.Rain" parent="McWidgetText.Column">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:textColor">#BFE3FF</item>
+        <item name="android:textSize">11sp</item>
     </style>
     <style name="McWidgetText.MetricLabel">
-        <item name="android:textColor">#EBFFFFFF</item>
-        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">#D9FFFFFF</item>
+        <item name="android:textSize">11sp</item>
     </style>
     <style name="McWidgetText.MetricValue" parent="McWidgetText.Strong">
         <item name="android:layout_marginTop">2dp</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:textSize">13sp</item>
     </style>
     <style name="McWidgetText.Price" parent="McWidgetText.Strong">
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">14sp</item>
     </style>
     <style name="McWidgetText.Tab">
         <item name="android:layout_width">0dp</item>
@@ -63,6 +70,9 @@
         <item name="android:layout_weight">1</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:gravity">center</item>
+        <item name="android:shadowColor">#A6000000</item>
+        <item name="android:shadowDy">2</item>
+        <item name="android:shadowRadius">4</item>
         <item name="android:textSize">14sp</item>
     </style>
     <style name="McWidgetText.Alert">

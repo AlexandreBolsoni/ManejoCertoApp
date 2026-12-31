@@ -36,29 +36,29 @@
                     </LinearLayout>
                 </LinearLayout>
                 <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-                <LinearLayout android:id="@+id/carousel_weekly_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false" android:orientation="horizontal">
+                <LinearLayout android:id="@+id/carousel_weekly_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/widget_hairline_top" android:paddingTop="6dp" android:baselineAligned="false" android:orientation="horizontal">
                     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                        <TextView android:id="@+id/cw_0_label" style="@style/McWidgetText.Column" android:text="Hoje" />
+                        <TextView android:id="@+id/cw_0_label" style="@style/McWidgetText.ColumnLabel" android:text="Hoje" />
                         <ImageView android:id="@+id/cw_0_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                         <TextView android:id="@+id/cw_0_temp" style="@style/McWidgetText.Column" android:text="--" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                        <TextView android:id="@+id/cw_1_label" style="@style/McWidgetText.Column" android:text="--" />
+                        <TextView android:id="@+id/cw_1_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                         <ImageView android:id="@+id/cw_1_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                         <TextView android:id="@+id/cw_1_temp" style="@style/McWidgetText.Column" android:text="--" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                        <TextView android:id="@+id/cw_2_label" style="@style/McWidgetText.Column" android:text="--" />
+                        <TextView android:id="@+id/cw_2_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                         <ImageView android:id="@+id/cw_2_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                         <TextView android:id="@+id/cw_2_temp" style="@style/McWidgetText.Column" android:text="--" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                        <TextView android:id="@+id/cw_3_label" style="@style/McWidgetText.Column" android:text="--" />
+                        <TextView android:id="@+id/cw_3_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                         <ImageView android:id="@+id/cw_3_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                         <TextView android:id="@+id/cw_3_temp" style="@style/McWidgetText.Column" android:text="--" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                        <TextView android:id="@+id/cw_4_label" style="@style/McWidgetText.Column" android:text="--" />
+                        <TextView android:id="@+id/cw_4_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                         <ImageView android:id="@+id/cw_4_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                         <TextView android:id="@+id/cw_4_temp" style="@style/McWidgetText.Column" android:text="--" />
                     </LinearLayout>
@@ -68,31 +68,31 @@
 
             <LinearLayout android:id="@+id/page_hourly" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent" android:baselineAligned="false" android:gravity="center_vertical" android:orientation="horizontal">
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                    <TextView android:id="@+id/ch_0_label" style="@style/McWidgetText.Column" android:text="Agora" />
+                    <TextView android:id="@+id/ch_0_label" style="@style/McWidgetText.ColumnLabel" android:text="Agora" />
                     <ImageView android:id="@+id/ch_0_icon" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginTop="5dp" android:layout_marginBottom="5dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                     <TextView android:id="@+id/ch_0_temp" style="@style/McWidgetText.ColumnTemp" android:text="--" />
                     <TextView android:id="@+id/ch_0_rain" style="@style/McWidgetText.Rain" android:layout_marginTop="2dp" android:text="--%" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                    <TextView android:id="@+id/ch_1_label" style="@style/McWidgetText.Column" android:text="--" />
+                    <TextView android:id="@+id/ch_1_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                     <ImageView android:id="@+id/ch_1_icon" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginTop="5dp" android:layout_marginBottom="5dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                     <TextView android:id="@+id/ch_1_temp" style="@style/McWidgetText.ColumnTemp" android:text="--" />
                     <TextView android:id="@+id/ch_1_rain" style="@style/McWidgetText.Rain" android:layout_marginTop="2dp" android:text="--%" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                    <TextView android:id="@+id/ch_2_label" style="@style/McWidgetText.Column" android:text="--" />
+                    <TextView android:id="@+id/ch_2_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                     <ImageView android:id="@+id/ch_2_icon" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginTop="5dp" android:layout_marginBottom="5dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                     <TextView android:id="@+id/ch_2_temp" style="@style/McWidgetText.ColumnTemp" android:text="--" />
                     <TextView android:id="@+id/ch_2_rain" style="@style/McWidgetText.Rain" android:layout_marginTop="2dp" android:text="--%" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                    <TextView android:id="@+id/ch_3_label" style="@style/McWidgetText.Column" android:text="--" />
+                    <TextView android:id="@+id/ch_3_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                     <ImageView android:id="@+id/ch_3_icon" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginTop="5dp" android:layout_marginBottom="5dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                     <TextView android:id="@+id/ch_3_temp" style="@style/McWidgetText.ColumnTemp" android:text="--" />
                     <TextView android:id="@+id/ch_3_rain" style="@style/McWidgetText.Rain" android:layout_marginTop="2dp" android:text="--%" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">
-                    <TextView android:id="@+id/ch_4_label" style="@style/McWidgetText.Column" android:text="--" />
+                    <TextView android:id="@+id/ch_4_label" style="@style/McWidgetText.ColumnLabel" android:text="--" />
                     <ImageView android:id="@+id/ch_4_icon" android:layout_width="26dp" android:layout_height="26dp" android:layout_marginTop="5dp" android:layout_marginBottom="5dp" android:contentDescription="@null" android:src="@drawable/ic_widget_cloud_sun" />
                     <TextView android:id="@+id/ch_4_temp" style="@style/McWidgetText.ColumnTemp" android:text="--" />
                     <TextView android:id="@+id/ch_4_rain" style="@style/McWidgetText.Rain" android:layout_marginTop="2dp" android:text="--%" />

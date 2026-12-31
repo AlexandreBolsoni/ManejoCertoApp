@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart' as fb;
@@ -20,8 +21,9 @@ import '../sync/outbox_sync_coordinator.dart';
 /// - Nunca grava `hasPendingWrites` otimista como se ja estivesse no servidor:
 ///   mutacoes de perfil/consentimento entram na `outbox_operations` transacional.
 /// - Logout honra `LogoutPendingAction` (Q6) e isola dados privados.
-/// - Exclusao de conta in-app (Q8) reautentica, apaga colecoes no Firestore,
-///   limpa banco local e executa `user.delete()`.
+/// - Exclusao de conta in-app (Q8) reautentica, agenda a exclusao e sai. A conta
+///   pode ser recuperada por [accountRecoveryDays] dias; depois disso, o robo
+///   `purge-deleted-accounts` do repositorio do site apaga dados e login.
 class AuthRepository {
   AuthRepository({
     required this._db,
@@ -30,6 +32,9 @@ class AuthRepository {
     required this._outbox,
     required this._isOnline,
   });
+
+  /// Mesmo prazo de `firestore.rules` e do robo de exclusao do site.
+  static const int accountRecoveryDays = 15;
 
   static const String _activeSessionKey = 'auth_active_user_v1';
   static const String _consentKey = 'permissions_consent_v1';
@@ -235,6 +240,7 @@ class AuthRepository {
         );
       }
       await fbUser.updateDisplayName(cleanName);
+      unawaited(_sendVerificationEmail(auth, fbUser));
       final user = _mapFirebaseUser(fbUser, fallbackName: cleanName);
       await _saveSessionUser(user);
       await _outbox.enqueueUpsert(
@@ -264,6 +270,29 @@ class AuthRepository {
     }
   }
 
+  /// Se o envio falhar, o cadastro continua valendo.
+  Future<void> _sendVerificationEmail(fb.FirebaseAuth auth, fb.User user) async {
+    try {
+      await auth.setLanguageCode('pt-BR');
+      await user.sendEmailVerification();
+    } catch (e) {
+      AppLogger.warn('Auth', 'Falha ao enviar verificação de e-mail', error: e);
+    }
+  }
+
+  Future<String?> _requestGoogleIdToken() async {
+    if (!_googleInitialized) {
+      await GoogleSignIn.instance.initialize(
+        serverClientId: AppEnv.googleServerClientId.isNotEmpty
+            ? AppEnv.googleServerClientId
+            : null,
+      );
+      _googleInitialized = true;
+    }
+    final googleAccount = await GoogleSignIn.instance.authenticate();
+    return googleAccount.authentication.idToken;
+  }
+
   Future<Result<AuthUserModel>> signInWithGoogle() async {
     final ready = await _firebaseRuntime.ensureInitialized();
     final auth = _auth;
@@ -277,16 +306,7 @@ class AuthRepository {
     }
 
     try {
-      if (!_googleInitialized) {
-        await GoogleSignIn.instance.initialize(
-          serverClientId: AppEnv.googleServerClientId.isNotEmpty
-              ? AppEnv.googleServerClientId
-              : null,
-        );
-        _googleInitialized = true;
-      }
-      final googleAccount = await GoogleSignIn.instance.authenticate();
-      final idToken = googleAccount.authentication.idToken;
+      final idToken = await _requestGoogleIdToken();
       if (idToken == null || idToken.isEmpty) {
         return const Failure(
           AppFailure(
@@ -361,6 +381,8 @@ class AuthRepository {
       await auth.sendPasswordResetEmail(email: cleanEmail);
       return const Success(null);
     } on fb.FirebaseAuthException catch (e) {
+      // Nao revela se existe conta com este e-mail.
+      if (e.code == 'user-not-found') return const Success(null);
       return Failure(_translateAuthException(e));
     }
   }
@@ -538,9 +560,36 @@ class AuthRepository {
     final data = (res as Success<Map<String, dynamic>?>).value;
     if (data == null) return Success(local);
 
-    final merged = AuthUserModel.fromJson(data, fallbackUid: local.uid);
+    // O `uid` vem sempre do login, nunca do conteudo do documento.
+    final merged = AuthUserModel.fromJson({...data, 'uid': local.uid});
     await _saveSessionUser(merged);
     return Success(merged);
+  }
+
+  /// `true` se a sessao deixou de valer no servidor: conta desativada ou
+  /// apagada, ou senha trocada em outro aparelho. Sem internet, nao conclui nada.
+  Future<bool> isSessionRevoked(String uid) async {
+    if (!_isOnline() || !await _firebaseRuntime.ensureInitialized()) {
+      return false;
+    }
+    final auth = _auth;
+    if (auth == null) return false;
+    final fbUser = auth.currentUser;
+    if (fbUser == null || fbUser.uid != uid) return true;
+    try {
+      await fbUser.reload();
+      return false;
+    } on fb.FirebaseAuthException catch (e) {
+      return const {
+        'user-disabled',
+        'user-not-found',
+        'user-token-expired',
+        'user-token-revoked',
+        'invalid-user-token',
+      }.contains(e.code);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Logout seguro respeitando pendencias da outbox (decisao Q6).
@@ -558,6 +607,7 @@ class AuthRepository {
     await _saveSessionUser(null);
 
     try {
+      await _firebaseRuntime.ensureInitialized();
       await _auth?.signOut();
       if (_googleInitialized) {
         await GoogleSignIn.instance.signOut();
@@ -565,17 +615,18 @@ class AuthRepository {
     } catch (e) {
       AppLogger.warn('Auth', 'Falha ao encerrar sessão remota', error: e);
     }
+    await _firebaseRuntime.clearFirestoreCache();
   }
 
-  /// Exclusao completa de conta in-app (LGPD + Google Play + App Store — Q8).
-  Future<Result<void>> deleteAccount({
+  /// Agenda a exclusao da conta (LGPD + Google Play — Q8) e sai dela.
+  /// Nada e apagado da nuvem aqui: a pessoa pode recuperar dentro do prazo.
+  Future<Result<void>> requestAccountDeletion({
     required String accountId,
     String? currentPasswordForReauth,
   }) async {
     final ready = await _firebaseRuntime.ensureInitialized();
-    final auth = _auth;
-    final fbUser = auth?.currentUser;
-    if (!ready || auth == null || fbUser == null) {
+    final fbUser = _auth?.currentUser;
+    if (!ready || fbUser == null || fbUser.uid != accountId) {
       return const Failure(
         AppFailure(
           kind: AppFailureKind.unauthorized,
@@ -585,32 +636,68 @@ class AuthRepository {
     }
 
     try {
-      if (currentPasswordForReauth != null &&
-          currentPasswordForReauth.isNotEmpty &&
-          fbUser.email != null) {
-        final credential = fb.EmailAuthProvider.credential(
-          email: fbUser.email!,
-          password: currentPasswordForReauth,
+      final email = fbUser.email;
+      final password = currentPasswordForReauth ?? '';
+      final fb.AuthCredential credential;
+      if (password.isNotEmpty && email != null) {
+        credential = fb.EmailAuthProvider.credential(
+          email: email,
+          password: password,
         );
-        await fbUser.reauthenticateWithCredential(credential);
+      } else {
+        credential = fb.GoogleAuthProvider.credential(
+          idToken: await _requestGoogleIdToken(),
+        );
       }
-
-      await _remoteSync.deleteUserCloudData(uid: accountId);
-      await _outbox.discardPendingForAccount(accountId);
-      await _clearAccountVisibleLocalCache(accountId);
-      await _saveSessionUser(null);
-      await fbUser.delete();
-      return const Success(null);
+      await fbUser.reauthenticateWithCredential(credential);
     } on fb.FirebaseAuthException catch (e) {
+      if (e.code == 'user-mismatch') {
+        return const Failure(
+          AppFailure(
+            kind: AppFailureKind.validation,
+            message: 'Escolha a mesma conta Google deste perfil.',
+          ),
+        );
+      }
       return Failure(_translateAuthException(e));
     } catch (_) {
       return const Failure(
         AppFailure(
-          kind: AppFailureKind.unknown,
-          message: 'Não foi possível concluir a exclusão da conta.',
+          kind: AppFailureKind.unauthorized,
+          message: 'Não foi possível confirmar sua identidade.',
         ),
       );
     }
+
+    final requested = await _remoteSync.requestAccountDeletion(uid: accountId);
+    if (requested is Failure<void>) {
+      return const Failure(
+        AppFailure(
+          kind: AppFailureKind.offline,
+          message: 'Não foi possível registrar o pedido. Sua conta continua '
+              'ativa. Confira a internet e tente de novo.',
+        ),
+      );
+    }
+
+    // Envia o que falta para que nada se perca se a pessoa recuperar a conta.
+    await signOut(
+      accountId: accountId,
+      pendingAction: LogoutPendingAction.syncNow,
+    );
+    return const Success(null);
+  }
+
+  Future<Result<void>> recoverAccount(String accountId) =>
+      _remoteSync.cancelAccountDeletion(uid: accountId);
+
+  /// Quando a conta sera apagada, ou `null` se nao houver pedido.
+  Future<Result<DateTime?>> fetchPendingDeletionDate(String accountId) async {
+    final res = await _remoteSync.fetchAccountDeletionRequest(uid: accountId);
+    if (res is Success<DateTime?>) {
+      return Success(res.value?.add(const Duration(days: accountRecoveryDays)));
+    }
+    return res;
   }
 
   Future<void> _clearAccountVisibleLocalCache(String accountId) async {
@@ -619,6 +706,9 @@ class AuthRepository {
     await _db.alertsDao.deleteAccountActions(accountId);
     await _db.rainReportsDao.deleteAccountReports(accountId);
     await _db.preferencesDao.deleteScope('account:$accountId');
+    await _db.syncStateDao.deleteAccountState(accountId);
+    await _db.geoCacheDao.clearPostalEntries();
+    await _outbox.discardFinishedForAccount(accountId);
   }
 
   AuthUserModel _mapFirebaseUser(fb.User fbUser, {String? fallbackName}) {
@@ -650,7 +740,7 @@ class AuthRepository {
         'E-mail ou senha incorretos. Verifique seus dados ou crie uma conta.',
       'email-already-in-use' =>
         'Este e-mail já está cadastrado. Entre com sua senha ou Google.',
-      'weak-password' => 'A senha deve ter pelo menos 6 caracteres.',
+      'weak-password' => 'Escolha uma senha mais forte.',
       'invalid-email' => 'Informe um endereço de e-mail válido.',
       'network-request-failed' =>
         'Falha de conexão com o servidor de autenticação.',

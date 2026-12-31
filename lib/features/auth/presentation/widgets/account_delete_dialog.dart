@@ -4,7 +4,7 @@ import '../../../../core/theme/theme.dart';
 import '../../../../data/models/auth_models.dart';
 import '../../../../shared/widgets/widgets.dart';
 
-/// Dialogo explicito de exclusao permanente de conta in-app (LGPD + Play/App Store — Q8).
+/// Dialogo do pedido de exclusao de conta, com 15 dias para recuperar (Q8).
 class AccountDeleteDialog extends StatefulWidget {
   const AccountDeleteDialog({
     super.key,
@@ -62,7 +62,7 @@ class _AccountDeleteDialogState extends State<AccountDeleteDialog> {
             color: mc.dangerText,
           ),
           const SizedBox(width: 8),
-          const Expanded(child: Text('Excluir conta permanentemente')),
+          const Expanded(child: Text('Excluir sua conta?')),
         ],
       ),
       content: SingleChildScrollView(
@@ -71,9 +71,10 @@ class _AccountDeleteDialogState extends State<AccountDeleteDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Esta ação remove permanentemente seu perfil, localizações, '
-              'ações de alerta, relatos de chuva e dados locais deste aparelho. '
-              'Não é possível desfazer.',
+              'Seu perfil, localizações, ações de alerta e relatos de chuva '
+              'serão apagados. Você sai da conta agora e tem 15 dias para mudar '
+              'de ideia: basta entrar de novo e tocar em Recuperar. Depois '
+              'disso, a exclusão é definitiva.',
               style: context.mcText.bodyMedium?.copyWith(color: mc.textSecondary),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -103,7 +104,7 @@ class _AccountDeleteDialogState extends State<AccountDeleteDialog> {
               value: _understood,
               onChanged: (v) => setState(() => _understood = v ?? false),
               title: Text(
-                'Entendo que meus dados serão apagados de forma irreversível.',
+                'Entendo que, após 15 dias, meus dados serão apagados para sempre.',
                 style: context.mcText.bodySmall,
               ),
               controlAffinity: ListTileControlAffinity.leading,

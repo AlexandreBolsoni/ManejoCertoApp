@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,6 +79,31 @@ class FirebaseRuntime {
         error: error,
       );
       return false;
+    }
+  }
+
+  /// `uid` da conta conectada no Firebase, ou `null` sem login ou sem Firebase.
+  Future<String?> signedInUid() async {
+    final ready = await ensureInitialized();
+    final app = _app;
+    if (!ready || app == null) return null;
+    return FirebaseAuth.instanceFor(app: app).currentUser?.uid;
+  }
+
+  /// Apaga a copia offline que o Firestore guarda no aparelho.
+  Future<void> clearFirestoreCache() async {
+    final app = _app;
+    if (app == null) return;
+    try {
+      final db = FirebaseFirestore.instanceFor(app: app);
+      await db.terminate();
+      await db.clearPersistence();
+    } catch (error) {
+      AppLogger.warn(
+        'FirebaseRuntime',
+        'Falha ao limpar o cache do Firestore.',
+        error: error,
+      );
     }
   }
 

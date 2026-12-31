@@ -184,6 +184,7 @@ class BackgroundSyncService {
         remote: remoteSync,
         isOnline: () => isOnline,
         isOfflineSyncEnabled: () => prefs.offlineSyncEnabled,
+        resolveAccountId: firebaseRuntime.signedInUid,
       );
 
       if (isOnline && prefs.offlineSyncEnabled && accountId != 'guest') {

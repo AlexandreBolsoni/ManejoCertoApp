@@ -27,8 +27,13 @@ abstract class RemoteSyncGateway {
     required String collectionPath,
   });
 
-  /// Remove dados remotos do usuario na exclusao de conta (LGPD / Q8).
-  Future<Result<void>> deleteUserCloudData({required String uid});
+  /// Agenda a exclusao da conta. O robo do site apaga tudo apos o prazo.
+  Future<Result<void>> requestAccountDeletion({required String uid});
+
+  Future<Result<void>> cancelAccountDeletion({required String uid});
+
+  /// Data do pedido de exclusao, ou `null` se nao houver pedido.
+  Future<Result<DateTime?>> fetchAccountDeletionRequest({required String uid});
 }
 
 /// Implementacao Cloud Firestore fiel a `ManejoCerto/firestore.rules`.
@@ -36,7 +41,7 @@ abstract class RemoteSyncGateway {
 /// Colecoes compativeis:
 /// - `users/{uid}`
 /// - `users/{uid}/locations/{locId}`
-/// - `users/{uid}/alert_actions/{alertId}` (coberta pela regra `subcollection=**`)
+/// - `users/{uid}/alert_actions/{alertId}` (regra `users/{uid}/{sub}/{docId}`)
 /// - `account_data/{uid}_profile` e `account_data/{uid}_preferences`
 /// - `rain_submissions/{uid}_rain_{clientUuid}`
 class FirestoreRemoteGateway implements RemoteSyncGateway {
@@ -189,50 +194,70 @@ class FirestoreRemoteGateway implements RemoteSyncGateway {
     }
   }
 
+  static const String _deletionsPath = 'account_deletions';
+
+  // Transacao: falha sem internet, em vez de deixar o pedido numa fila local.
   @override
-  Future<Result<void>> deleteUserCloudData({required String uid}) async {
+  Future<Result<void>> requestAccountDeletion({required String uid}) {
+    return _runDeletionRequest((db) {
+      final ref = db.collection(_deletionsPath).doc(uid);
+      return db.runTransaction<void>((tx) async {
+        if ((await tx.get(ref)).exists) return;
+        tx.set(ref, {
+          'uid': uid,
+          'requestedAt': FieldValue.serverTimestamp(),
+        });
+      });
+    });
+  }
+
+  @override
+  Future<Result<void>> cancelAccountDeletion({required String uid}) {
+    return _runDeletionRequest((db) {
+      final ref = db.collection(_deletionsPath).doc(uid);
+      return db.runTransaction<void>((tx) async {
+        if ((await tx.get(ref)).exists) tx.delete(ref);
+      });
+    });
+  }
+
+  @override
+  Future<Result<DateTime?>> fetchAccountDeletionRequest({
+    required String uid,
+  }) {
+    return _runDeletionRequest((db) async {
+      // Sempre do servidor: o cache poderia mostrar um pedido ja cancelado.
+      final snap = await db
+          .collection(_deletionsPath)
+          .doc(uid)
+          .get(const GetOptions(source: Source.server));
+      final requestedAt = snap.data()?['requestedAt'];
+      return requestedAt is Timestamp ? requestedAt.toDate().toUtc() : null;
+    });
+  }
+
+  Future<Result<T>> _runDeletionRequest<T>(
+    Future<T> Function(FirebaseFirestore db) action,
+  ) async {
     final ready = await _runtime.ensureInitialized();
     final db = _db;
     if (!ready || db == null) {
       return const Failure(
         AppFailure(
           kind: AppFailureKind.offline,
-          message: 'Firebase indisponível para exclusão remota.',
+          message: 'Firebase indisponível neste ambiente.',
         ),
       );
     }
     try {
-      // Remove subcolecoes conhecidas do dono conforme firestore.rules
-      for (final sub in const ['locations', 'alert_actions', 'devices']) {
-        final col = await db.collection('users/$uid/$sub').get();
-        for (final doc in col.docs) {
-          await doc.reference.delete();
-        }
-      }
-
-      // Remove espelhos legados e account_data com prefixo uid
-      await Future.wait([
-        db.doc('account_data/${uid}_profile').delete(),
-        db.doc('account_data/${uid}_preferences').delete(),
-        db.doc('locations/$uid').delete(),
-        db.doc('users/$uid').delete(),
-      ]);
-
-      final rainDocs = await db
-          .collection('rain_submissions')
-          .where('uid', isEqualTo: uid)
-          .get();
-      for (final doc in rainDocs.docs) {
-        await doc.reference.delete();
-      }
-      return const Success(null);
+      return Success(await action(db));
     } on FirebaseException catch (e) {
       return Failure(_mapFirebaseError(e));
     } catch (_) {
       return const Failure(
         AppFailure(
           kind: AppFailureKind.unknown,
-          message: 'Não foi possível remover todos os dados na nuvem.',
+          message: 'Falha ao acessar o pedido de exclusão.',
         ),
       );
     }

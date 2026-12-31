@@ -41,12 +41,14 @@ enum LogoutPendingAction {
 /// - Exponential backoff + jitter com respeito a `Retry-After`.
 /// - Erros permanentes viram `failed_permanent` (sem loop infinito).
 /// - Respeita `offlineSyncEnabled` (Q8).
+/// - So envia o que pertence a conta conectada; o resto espera o dono voltar.
 class OutboxSyncCoordinator {
   OutboxSyncCoordinator({
     required this._db,
     required this._remote,
     required this._isOnline,
     required this._isOfflineSyncEnabled,
+    this._resolveAccountId,
     Uuid? uuid,
   }) : _uuid = uuid ?? const Uuid();
 
@@ -54,6 +56,9 @@ class OutboxSyncCoordinator {
   final RemoteSyncGateway _remote;
   final bool Function() _isOnline;
   final bool Function() _isOfflineSyncEnabled;
+
+  /// Conta conectada no Firebase. Sem esta funcao, envia a fila inteira.
+  final Future<String?> Function()? _resolveAccountId;
   final Uuid _uuid;
 
   bool _draining = false;
@@ -153,9 +158,24 @@ class OutboxSyncCoordinator {
     final refNow = nowUtc ?? DateTime.now().toUtc();
 
     try {
+      final resolveAccountId = _resolveAccountId;
+      final accountId = await resolveAccountId?.call();
+      if (resolveAccountId != null && accountId == null) {
+        return const OutboxDrainSummary(
+          processed: 0,
+          synced: 0,
+          scheduledRetry: 0,
+          failedPermanent: 0,
+          skippedOfflineOrDisabled: true,
+        );
+      }
+
+      // Versoes antigas guardavam para sempre o que ja tinha sido enviado.
+      await _db.outboxDao.deleteFinishedOperations();
       final ready = await _db.outboxDao.getReadyOperations(
         nowUtc: refNow,
         limit: limit,
+        accountId: accountId,
       );
 
       for (final op in ready) {
@@ -213,11 +233,7 @@ class OutboxSyncCoordinator {
         }
 
         if (result is Success<void>) {
-          await _db.outboxDao.markStatus(
-            id: op.id,
-            status: 'acked',
-            lastError: null,
-          );
+          await _db.outboxDao.deleteOperation(op.id);
           await _markAggregateSynced(op);
           synced++;
           await _db.syncStateDao.recordSuccess(
@@ -309,6 +325,10 @@ class OutboxSyncCoordinator {
 
   Future<int> countPendingForAccount(String accountId) {
     return _db.outboxDao.getPendingCount(accountId: accountId);
+  }
+
+  Future<int> discardFinishedForAccount(String accountId) {
+    return _db.outboxDao.deleteFinishedOperations(accountId: accountId);
   }
 
   Future<int> discardPendingForAccount(String accountId) {

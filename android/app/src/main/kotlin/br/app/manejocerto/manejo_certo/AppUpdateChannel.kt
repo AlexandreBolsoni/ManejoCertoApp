@@ -2,7 +2,9 @@ package br.app.manejocerto.manejo_certo
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,6 +23,7 @@ import java.util.concurrent.Executors
  * - Le a versao instalada diretamente do PackageManager (`versionName`/`versionCode`);
  * - Verifica SHA-256 do APK baixado em thread de fundo;
  * - Checa e abre a permissao "Instalar apps desconhecidos" apenas para este pacote;
+ * - Recusa APK de outro pacote, de outra assinatura ou mais antigo que o instalado;
  * - Dispara o instalador oficial do Android via FileProvider isolado em `cacheDir/apk_updates/`.
  */
 class AppUpdateChannel(private val context: Context) : MethodChannel.MethodCallHandler {
@@ -50,16 +53,10 @@ class AppUpdateChannel(private val context: Context) : MethodChannel.MethodCallH
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(context.packageName, 0)
             }
-            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                info.versionCode.toLong()
-            }
             result.success(
                 mapOf(
                     "versionName" to (info.versionName ?: "0.0.0"),
-                    "versionCode" to code,
+                    "versionCode" to versionCodeOf(info),
                 ),
             )
         } catch (e: Exception) {
@@ -136,6 +133,54 @@ class AppUpdateChannel(private val context: Context) : MethodChannel.MethodCallH
             result.error("FILE_NOT_FOUND", "Arquivo APK nao encontrado no cache de atualizacao.", null)
             return
         }
+        // Conferir a assinatura le o APK inteiro, entao fica fora da thread principal.
+        ioExecutor.execute {
+            val trusted = try {
+                isTrustedUpdate(file)
+            } catch (_: Exception) {
+                false
+            }
+            mainHandler.post {
+                if (trusted) {
+                    launchInstaller(file, result)
+                } else {
+                    file.delete()
+                    result.error("UNTRUSTED_APK", "O APK baixado nao e uma atualizacao oficial.", null)
+                }
+            }
+        }
+    }
+
+    /// O instalador do Android so compara assinaturas quando o pacote e o mesmo. Sem esta
+    /// checagem, um APK trocado no servidor poderia ser oferecido como um aplicativo novo.
+    private fun isTrustedUpdate(file: File): Boolean {
+        val pm = context.packageManager
+        val candidate = pm.getPackageArchiveInfo(file.path, SIGNATURE_FLAGS) ?: return false
+        val installed = pm.getPackageInfo(context.packageName, SIGNATURE_FLAGS)
+        if (candidate.packageName != context.packageName) return false
+        if (versionCodeOf(candidate) < versionCodeOf(installed)) return false
+        val expected = signersOf(installed)
+        return expected.isNotEmpty() && signersOf(candidate) == expected
+    }
+
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+
+    @Suppress("DEPRECATION")
+    private fun signersOf(info: PackageInfo): Set<Signature> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signers = info.signingInfo?.apkContentsSigners
+            if (!signers.isNullOrEmpty()) return signers.toSet()
+        }
+        return info.signatures?.toSet() ?: emptySet()
+    }
+
+    private fun launchInstaller(file: File, result: MethodChannel.Result) {
         try {
             val authority = "${context.packageName}.apkupdate.fileprovider"
             val contentUri = FileProvider.getUriForFile(context, authority, file)
@@ -170,5 +215,16 @@ class AppUpdateChannel(private val context: Context) : MethodChannel.MethodCallH
 
     fun dispose() {
         ioExecutor.shutdownNow()
+    }
+
+    private companion object {
+        // O Android 9 so le a assinatura de um arquivo com a opcao antiga, por isso as duas.
+        @Suppress("DEPRECATION")
+        val SIGNATURE_FLAGS: Int =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
     }
 }

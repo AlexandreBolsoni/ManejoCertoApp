@@ -80,7 +80,8 @@ class PermissionsConsentSheet extends ConsumerStatefulWidget {
           'Usamos o GPS apenas neste momento para posicionar o PIN do mapa na sua propriedade '
           'e encontrar a estação meteorológica mais próxima de você.',
       whatWeNeverDo:
-          'Não rastreamos você em segundo plano nem compartilhamos sua localização com terceiros. '
+          'Não rastreamos você em segundo plano. O ponto da propriedade é enviado a serviços de '
+          'clima e mapa, como Open-Meteo e OpenStreetMap, sem seu nome nem sua conta. '
           'Se preferir, você pode digitar seu CEP ou município manualmente.',
       isPermanentlyDenied:
           current.location == AppPermissionState.permanentlyDenied,
